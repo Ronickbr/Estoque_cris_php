@@ -234,7 +234,7 @@ include __DIR__ . '/../../includes/header.php';
                         <i class="bi bi-info-circle me-2"></i> O processo pode levar alguns segundos dependendo do tamanho do banco de dados.
                     </div>
                     
-                    <a href="/pages/backup/gerar_backup.php" class="btn btn-success btn-lg">
+                    <a href="<?php echo url('/pages/backup/gerar_backup.php'); ?>" class="btn btn-success btn-lg">
                         <i class="bi bi-download"></i> Gerar Backup
                     </a>
                 </div>
@@ -366,7 +366,7 @@ include __DIR__ . '/../../includes/header.php';
                     </div>
                     <?php else: ?>
                     <div class="text-center py-5">
-                        <img src="/assets/img/no-data.svg" alt="Sem dados" style="width: 120px; opacity: 0.5;">
+                        <img src="<?php echo url('/assets/img/no-data.svg'); ?>" alt="Sem dados" style="width: 120px; opacity: 0.5;">
                         <h3 class="mt-4">Nenhum backup disponível</h3>
                         <p class="text-muted">Clique no botão acima para gerar um novo backup.</p>
                     </div>
@@ -374,6 +374,29 @@ include __DIR__ . '/../../includes/header.php';
                 </div>
             </div>
         </div>
+
+        <?php if (function_exists('ehAdmin') && ehAdmin()): ?>
+        <!-- Limpar Banco de Dados -->
+        <div class="col-12 mt-4">
+            <div class="card border-danger">
+                <div class="card-header bg-danger bg-opacity-10 border-danger">
+                    <h5 class="mb-0 font-weight-bold text-danger">
+                        <i class="bi bi-exclamation-octagon-fill me-2"></i>Limpar Banco de Dados
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <p class="mb-2">Remove todos os registros de produtos, fabricantes, movimentações de estoque, importações de vendas, mapeamentos, notificações, configurações de reposição e usuários não administradores.</p>
+                    <div class="alert alert-danger mb-3">
+                        <i class="bi bi-shield-exclamation me-2"></i>
+                        <strong>Atenção:</strong> Os usuários administradores serão preservados e um backup SQL automático será gerado antes da limpeza.
+                    </div>
+                    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#confirmClearDbModal">
+                        <i class="bi bi-trash3 me-1"></i> Limpar Banco de Dados
+                    </button>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -427,6 +450,64 @@ include __DIR__ . '/../../includes/header.php';
         </div>
     </div>
 </div>
+
+<?php if (function_exists('ehAdmin') && ehAdmin()): ?>
+<!-- Modal Confirmar Limpeza do Banco de Dados -->
+<div class="modal fade" id="confirmClearDbModal" tabindex="-1" aria-labelledby="confirmClearDbModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content border-danger">
+            <form id="confirmClearDbForm" action="<?= url('/pages/backup/limpar_banco.php'); ?>" method="post">
+                <?= function_exists('campoCsrf') ? campoCsrf() : ''; ?>
+                <div class="modal-header bg-danger bg-opacity-10">
+                    <h5 class="modal-title text-danger fw-bold" id="confirmClearDbModalLabel">
+                        <i class="bi bi-exclamation-octagon-fill me-2"></i>Confirmar Limpeza do Banco de Dados
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Um backup automático será salvo em <code>backups/</code> antes da exclusão dos dados. Os usuários administradores serão mantidos.
+                    </div>
+                    <p class="mb-2">Para confirmar, digite <strong>LIMPAR</strong> no campo abaixo:</p>
+                    <input type="text"
+                           class="form-control"
+                           id="confirmClearDbInput"
+                           name="confirmacao_texto"
+                           placeholder="Digite LIMPAR"
+                           autocomplete="off"
+                           required>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" id="confirmClearDbSubmit" class="btn btn-danger" disabled>
+                        <i class="bi bi-trash3 me-1"></i>Limpar Tudo
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const clearModal = document.getElementById('confirmClearDbModal');
+    const clearInput = document.getElementById('confirmClearDbInput');
+    const clearSubmit = document.getElementById('confirmClearDbSubmit');
+    if (!clearModal || !clearInput || !clearSubmit) return;
+
+    const syncClearButton = function() {
+        clearSubmit.disabled = clearInput.value.trim().toUpperCase() !== 'LIMPAR';
+    };
+
+    clearInput.addEventListener('input', syncClearButton);
+    clearModal.addEventListener('hidden.bs.modal', function() {
+        clearInput.value = '';
+        syncClearButton();
+    });
+});
+</script>
+<?php endif; ?>
 
 <?php
 // Incluir rodapé

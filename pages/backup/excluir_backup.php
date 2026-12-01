@@ -36,10 +36,14 @@ if (!in_array(strtolower($extensao), ['sql', 'json'])) {
 }
 
 // Excluir o arquivo
-if (unlink($caminhoArquivo)) {
+if (!is_writable($caminhoArquivo)) {
+    @chmod($caminhoArquivo, 0666);
+}
+if (@unlink($caminhoArquivo)) {
     $_SESSION['mensagem'] = mensagem('success', 'Backup excluído com sucesso.');
 } else {
-    $_SESSION['mensagem'] = mensagem('danger', 'Erro ao excluir o arquivo de backup.');
+    error_log('Falha ao excluir backup: ' . $caminhoArquivo);
+    $_SESSION['mensagem'] = mensagem('danger', 'Erro ao excluir o arquivo de backup por falta de permissão.');
 }
 
 // Redirecionar de volta

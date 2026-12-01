@@ -41,21 +41,32 @@ foreach ($arquivos as $arquivo) {
     }
 }
 
-// Contador de arquivos excluídos
+// Contador de arquivos excluídos e falhas
 $excluidos = 0;
+$falhas = 0;
 
 // Excluir todos os backups, exceto os mais recentes
 foreach ($arquivos as $arquivo) {
     if ($arquivo !== $ultimoSQL && $arquivo !== $ultimoJSON) {
-        if (unlink($arquivo)) {
+        if (!is_writable($arquivo)) {
+            @chmod($arquivo, 0666);
+        }
+        if (@unlink($arquivo)) {
             $excluidos++;
+        } else {
+            $falhas++;
+            error_log('Falha ao excluir backup antigo: ' . $arquivo);
         }
     }
 }
 
 // Mensagem de resultado
-if ($excluidos > 0) {
+if ($excluidos > 0 && $falhas === 0) {
     $_SESSION['mensagem'] = mensagem('success', $excluidos . ' backup(s) antigo(s) excluído(s) com sucesso.');
+} elseif ($excluidos > 0 && $falhas > 0) {
+    $_SESSION['mensagem'] = mensagem('warning', $excluidos . ' backup(s) antigo(s) excluído(s), mas ' . $falhas . ' arquivo(s) não puderam ser removidos por falta de permissão.');
+} elseif ($falhas > 0) {
+    $_SESSION['mensagem'] = mensagem('danger', 'Não foi possível excluir ' . $falhas . ' backup(s) antigo(s) por falta de permissão no servidor.');
 } else {
     $_SESSION['mensagem'] = mensagem('info', 'Não há backups antigos para excluir.');
 }
