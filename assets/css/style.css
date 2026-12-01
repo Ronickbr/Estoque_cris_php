@@ -941,3 +941,147 @@ a:hover {
         font-size: 0.775rem;
     }
 }
+
+/* ==========================================================================
+   11. Central de Notificações - Reposição de Estoque & Motivos
+   ========================================================================== */
+.replenishment-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.replenishment-stat-card {
+    border: 1px solid var(--slate-200);
+    border-radius: var(--border-radius);
+    background: var(--white);
+    padding: 0.75rem 0.9rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.replenishment-stat-card.stat-danger {
+    border-left: 3px solid var(--danger);
+    background: var(--danger-subtle);
+}
+
+.replenishment-stat-card.stat-success {
+    border-left: 3px solid var(--success);
+    background: var(--success-subtle);
+}
+
+.replenishment-stat-card.stat-neutral {
+    border-left: 3px solid var(--slate-400);
+    background: var(--slate-50);
+}
+
+.replenishment-card {
+    border: 1px solid var(--slate-200);
+    border-radius: var(--border-radius);
+    background: var(--white);
+    padding: 0.9rem 1rem;
+    margin-bottom: 0.75rem;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.replenishment-card:hover {
+    border-color: var(--slate-300);
+    box-shadow: var(--shadow-xs);
+}
+
+.replenishment-card.status-comprar_agora {
+    border-left: 4px solid var(--danger);
+}
+
+.replenishment-card.status-pode_esperar {
+    border-left: 4px solid var(--success);
+}
+
+.replenishment-card.status-dados_insuficientes {
+    border-left: 4px solid var(--slate-400);
+}
+
+.replenishment-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 0.5rem;
+    background: var(--slate-50);
+    border: 1px solid var(--slate-200);
+    border-radius: var(--border-radius-sm);
+    padding: 0.55rem 0.75rem;
+}
+
+.replenishment-metric-label {
+    display: block;
+    font-size: 0.7rem;
+    color: var(--slate-500);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.replenishment-metric-value {
+    font-weight: 600;
+    color: var(--slate-900);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.notif-payload-box {
+    background: var(--slate-50);
+    border: 1px solid var(--slate-200);
+    border-radius: var(--border-radius);
+    padding: 0.85rem 1rem;
+}
+
+.movement-reason-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.22rem 0.55rem;
+    border-radius: var(--border-radius-sm);
+    border: 1px solid transparent;
+}
+
+.movement-reason-venda {
+    background: var(--primary-subtle);
+    color: var(--primary-text);
+    border-color: var(--primary-border);
+}
+
+.movement-reason-perda {
+    background: var(--danger-subtle);
+    color: var(--danger-text);
+    border-color: var(--danger-border);
+}
+
+.movement-reason-ajuste {
+    background: var(--warning-subtle);
+    color: var(--warning-text);
+    border-color: var(--warning-border);
+}
+
+.movement-reason-transferencia {
+    background: var(--slate-100);
+    color: var(--slate-700);
+    border-color: var(--slate-300);
+}
+
+.movement-reason-compra {
+    background: var(--success-subtle);
+    color: var(--success-text);
+    border-color: var(--success-border);
+}
+
+.movement-reason-legado {
+    background: var(--slate-100);
+    color: var(--slate-500);
+    border-color: var(--slate-200);
+}
+
+@media (max-width: 575.98px) {
+    .replenishment-summary-grid {
+        grid-template-columns: 1fr;
+    }
+}

@@ -19,6 +19,16 @@ if (file_exists(__DIR__ . '/vendor/autoload.php')) {
 use Estoque\Services\DashboardService;
 use Estoque\Services\NotificationService;
 
+$vendasDiarias = [];
+$vendasHoje = 0;
+$vendasSemana = 0;
+$vendasMes = 0;
+$diaMaisVendas = ['nome_pt' => 'N/A', 'total' => 0];
+$diaMaisVendasNome = 'N/A';
+$produtosMaisVendidosMes = [];
+$estoqueBaixo = [];
+$estoqueBaixoPorFabricante = [];
+
 try {
     $dashboardService = new DashboardService($conn);
     

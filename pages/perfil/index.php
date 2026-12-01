@@ -16,7 +16,7 @@ try {
     
     if (!$usuario) {
         $_SESSION['mensagem'] = mensagem('danger', 'Usuário não encontrado.');
-        header('Location: /index.php');
+        redirect('/index.php');
         exit;
     }
 } catch(PDOException $e) {
@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['atualizar_dados'])) {
                 $_SESSION['mensagem'] = mensagem('success', 'Dados atualizados com sucesso!');
                 // Atualizar dados na sessão
                 $_SESSION['usuario_nome'] = $nome;
-                header('Location: /pages/perfil/index.php');
+                redirect('/pages/perfil/index.php');
                 exit;
             }
         } catch(PDOException $e) {
@@ -96,7 +96,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['alterar_senha'])) {
                 $stmtUpdateSenha->execute([$novaSenhaHash, $usuario_id]);
                 
                 $_SESSION['mensagem'] = mensagem('success', 'Senha alterada com sucesso!');
-                header('Location: /pages/perfil/index.php');
+                redirect('/pages/perfil/index.php');
                 exit;
             }
         } catch(PDOException $e) {
@@ -141,7 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['alterar_email'])) {
                     
                     $_SESSION['mensagem'] = mensagem('success', 'Email atualizado com sucesso!');
                     $_SESSION['usuario_email'] = $novo_email;
-                    header('Location: /pages/perfil/index.php');
+                    redirect('/pages/perfil/index.php');
                     exit;
                 }
             }

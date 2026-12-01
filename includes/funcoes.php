@@ -5,11 +5,14 @@ require_once __DIR__ . '/../config/database.php';
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
-// Inicializar sessão apenas se ainda não estiver ativa
-if (session_status() === PHP_SESSION_NONE) {
+// Inicializar sessão apenas se ainda não estiver ativa (com isolamento)
+if (function_exists('iniciarSessaoEstoque')) {
+    iniciarSessaoEstoque();
+} elseif (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+if (!function_exists('estaLogado')) {
 // Verificar se o usuário está logado
 function estaLogado() {
     return isset($_SESSION['usuario_id']);
@@ -39,7 +42,9 @@ function verificarAdmin() {
 
 // Gerar ou recuperar token CSRF da sessão
 function gerarCsrfToken() {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (function_exists('iniciarSessaoEstoque')) {
+        iniciarSessaoEstoque();
+    } elseif (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
     if (empty($_SESSION['csrf_token'])) {
@@ -56,7 +61,9 @@ function campoCsrf() {
 
 // Validar token CSRF recebido via POST ou cabeçalho HTTP
 function verificarCsrfToken($token = null) {
-    if (session_status() === PHP_SESSION_NONE) {
+    if (function_exists('iniciarSessaoEstoque')) {
+        iniciarSessaoEstoque();
+    } elseif (session_status() === PHP_SESSION_NONE) {
         session_start();
     }
     if ($token === null) {
@@ -132,5 +139,6 @@ function getNomeFabricante($conn, $id) {
     $stmt->execute([$id]);
     $fabricante = $stmt->fetch(PDO::FETCH_ASSOC);
     return $fabricante ? $fabricante['nome'] : 'Desconhecido';
+}
 }
 ?>

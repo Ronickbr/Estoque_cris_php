@@ -1,9 +1,9 @@
 <?php
 // Configurações do banco de dados
 define('DB_HOST', getenv('MYSQL_HOST') ?: 'localhost');
-define('DB_USER', getenv('MYSQL_USER') ?: 'netstore_estoque');
-define('DB_PASS', getenv('MYSQL_PASSWORD') ?: 'estoque_1103');
-define('DB_NAME', getenv('MYSQL_DATABASE') ?: 'netstore_estoque');
+define('DB_USER', getenv('MYSQL_USER') ?: 'root');
+define('DB_PASS', getenv('MYSQL_PASSWORD') ?: 'root_password');
+define('DB_NAME', getenv('MYSQL_DATABASE') ?: 'estoque_db');
 
 if (!file_exists(__DIR__ . '/../log')) {
     mkdir(__DIR__ . '/../log', 0755, true);
@@ -12,6 +12,7 @@ if (!file_exists(__DIR__ . '/../log')) {
 $logFile = __DIR__ . '/../log/db_errors.log';
 
 // Tentativa de conexão com o banco de dados MySQL
+global $conn;
 try {
     $conn = new PDO("mysql:host=".DB_HOST.";dbname=".DB_NAME.";charset=utf8mb4", DB_USER, DB_PASS, [
         PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci",
@@ -46,6 +47,49 @@ if (!defined('BASE_PATH')) {
     define('BASE_PATH', $base);
 }
 
+// Normalização de barra final para acesso à subpasta (ex: /estoque -> /estoque/)
+if (php_sapi_name() !== 'cli' && isset($_SERVER['REQUEST_URI'])) {
+    $uriParts = explode('?', $_SERVER['REQUEST_URI'], 2);
+    $pathOnly = $uriParts[0];
+    $trimmedBase = rtrim(BASE_PATH, '/');
+    if ($trimmedBase !== '' && $pathOnly === $trimmedBase) {
+        $query = isset($uriParts[1]) && $uriParts[1] !== '' ? '?' . $uriParts[1] : '';
+        header('Location: ' . BASE_PATH . $query, true, 301);
+        exit;
+    }
+}
+
+// Gerenciamento e isolamento de sessão do estoque
+if (!function_exists('iniciarSessaoEstoque')) {
+    function iniciarSessaoEstoque() {
+        if (session_status() === PHP_SESSION_NONE) {
+            // Nome exclusivo para não conflitar com sistemas na raiz ou outros no mesmo domínio
+            session_name('ESTOQUE_SESSID');
+
+            $cookiePath = defined('BASE_PATH') ? BASE_PATH : '/';
+            $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                    || (isset($_SERVER['SERVER_PORT']) && $_SERVER['SERVER_PORT'] == 443)
+                    || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+
+            session_set_cookie_params([
+                'lifetime' => 0,
+                'path'     => $cookiePath,
+                'domain'   => '',
+                'secure'   => $isHttps,
+                'httponly' => true,
+                'samesite' => 'Lax'
+            ]);
+
+            session_start();
+        }
+    }
+}
+
+// Inicializar sessão automaticamente se em ambiente web
+if (php_sapi_name() !== 'cli') {
+    iniciarSessaoEstoque();
+}
+
 // Helpers de roteamento dinâmico
 if (!function_exists('url')) {
     function url($path = '') {
@@ -53,13 +97,10 @@ if (!function_exists('url')) {
         $trimmedBase = trim($base, '/');
         $path = ltrim((string)$path, '/');
         
-        // Strip legacy 'estoque/' prefix if base is not 'estoque'
-        if ($trimmedBase !== 'estoque' && (strpos($path, 'estoque/') === 0 || $path === 'estoque')) {
-            $path = substr($path, 7);
-        }
-        
-        if ($trimmedBase !== '' && strpos($path, $trimmedBase . '/') === 0) {
-            $path = substr($path, strlen($trimmedBase) + 1);
+        // Evitar duplicação caso o caminho já comece com a base (ex: 'estoque/...')
+        if ($trimmedBase !== '' && (strpos($path, $trimmedBase . '/') === 0 || $path === $trimmedBase)) {
+            $path = substr($path, strlen($trimmedBase));
+            $path = ltrim($path, '/');
         }
         
         if ($path === '' || $path === false) {

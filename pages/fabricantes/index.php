@@ -258,7 +258,7 @@ include __DIR__ . '/../../includes/header.php';
             </div>
             <?php else: ?>
             <div class="text-center py-5">
-                <img src="/assets/img/no-data.svg" alt="Sem dados" style="width: 120px; opacity: 0.5;">
+                <img src="<?php echo function_exists('url') ? url('/assets/img/no-data.svg') : '/assets/img/no-data.svg'; ?>" alt="Sem dados" style="width: 120px; opacity: 0.5;">
                 <h3 class="mt-4">Nenhum fabricante encontrado</h3>
                 <p class="text-muted">Clique no botão acima para adicionar um novo fabricante.</p>
             </div>

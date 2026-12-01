@@ -414,7 +414,7 @@ include __DIR__ . '/../../includes/header.php';
                 <?php if (empty($products)): ?>
                 <tr>
                     <td colspan="4" class="text-center py-5">
-                        <img src="/assets/img/no-data.svg" alt="Sem dados" style="width: 120px; opacity: 0.5;">
+                        <img src="<?php echo function_exists('url') ? url('/assets/img/no-data.svg') : '/assets/img/no-data.svg'; ?>" alt="Sem dados" style="width: 120px; opacity: 0.5;">
                         <h3 class="mt-4">Nenhum produto encontrado</h3>
                         <p class="text-muted">Tente ajustar os filtros ou adicionar um novo produto.</p>
                     </td>

@@ -1,0 +1,32 @@
+# ==============================================================================
+# Configurações do Sistema de Estoque (Subpasta /estoque/)
+# ==============================================================================
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /estoque/
+
+    # Se o arquivo ou diretório existir fisicamente dentro do estoque, atende diretamente sem repassar à raiz
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+</IfModule>
+
+# Desabilitar listagem de diretórios
+Options -Indexes
+
+# Bloquear acesso a arquivos de configuração, logs, scripts de migração e ambiente
+<FilesMatch "^\.|\.(env|sql|log|md|yml|yaml|json|lock)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Bloquear acesso HTTP direto a diretórios internos
+<IfModule mod_rewrite.c>
+    RewriteRule ^(config|backups|migrations|log)/ - [F,L]
+</IfModule>

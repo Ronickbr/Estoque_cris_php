@@ -25,6 +25,7 @@ try {
     // Obter arrays dos campos do formulário
     $products = $_POST['products'] ?? [];
     $types = $_POST['types'] ?? [];
+    $movement_reasons = $_POST['movement_reasons'] ?? [];
     $quantities = $_POST['quantities'] ?? [];
     $notes = $_POST['notes'] ?? [];
     $movement_dates = $_POST['movement_dates'] ?? [];
@@ -49,6 +50,7 @@ try {
     for ($i = 0; $i < count($products); $i++) {
         $pId = limparEntrada($products[$i]);
         $type = $types[$i];
+        $reason = isset($movement_reasons[$i]) && trim((string)$movement_reasons[$i]) !== '' ? limparEntrada($movement_reasons[$i]) : null;
         $qty = (int)$quantities[$i];
         $note = !empty($notes[$i]) ? limparEntrada($notes[$i]) : null;
         $mDate = $movement_dates[$i];
@@ -69,6 +71,7 @@ try {
         $movementsList[] = [
             'product_id' => $pId,
             'type' => $type,
+            'movement_reason' => $reason,
             'quantity' => $qty,
             'notes' => $note,
             'created_at' => $datetimeToUse

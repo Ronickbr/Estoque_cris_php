@@ -8,6 +8,7 @@ use PDOException;
 class DashboardService
 {
     private $conn;
+    private $hasMovementReason = null;
 
     public function __construct(PDO $conn)
     {
@@ -15,10 +16,62 @@ class DashboardService
     }
 
     /**
+     * Garante compatibilidade caso a migration 005 ainda não tenha sido aplicada no banco Docker.
+     */
+    private function hasMovementReasonColumn(): bool
+    {
+        if ($this->hasMovementReason !== null) {
+            return $this->hasMovementReason;
+        }
+
+        try {
+            $driver = $this->conn->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver === 'sqlite') {
+                $cols = $this->conn->query("PRAGMA table_info(inventory_movements)")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($cols as $col) {
+                    if (($col['name'] ?? '') === 'movement_reason') {
+                        return $this->hasMovementReason = true;
+                    }
+                }
+                return $this->hasMovementReason = false;
+            }
+
+            $stmt = $this->conn->query("SHOW COLUMNS FROM inventory_movements LIKE 'movement_reason'");
+            if ($stmt && $stmt->fetch(PDO::FETCH_ASSOC)) {
+                return $this->hasMovementReason = true;
+            }
+
+            $this->conn->exec("
+                ALTER TABLE inventory_movements
+                ADD COLUMN movement_reason ENUM('venda', 'perda', 'ajuste', 'transferencia', 'compra', 'outro')
+                NULL DEFAULT NULL AFTER type
+            ");
+            return $this->hasMovementReason = true;
+        } catch (PDOException $e) {
+            return $this->hasMovementReason = false;
+        }
+    }
+
+    /**
+     * Filtro SQL para considerar apenas vendas reais (movement_reason = 'venda' ou legado NULL),
+     * excluindo perdas, ajustes, transferências e notas de ajuste de inventário.
+     */
+    private function getSalesFilterCondition(string $alias = ''): string
+    {
+        $prefix = $alias !== '' ? $alias . '.' : '';
+        $notesCondition = "({$prefix}notes IS NULL OR {$prefix}notes NOT LIKE 'Ajuste de inventário%')";
+        if (!$this->hasMovementReasonColumn()) {
+            return $notesCondition;
+        }
+        return "({$prefix}movement_reason IS NULL OR {$prefix}movement_reason NOT IN ('perda', 'ajuste', 'transferencia')) AND {$notesCondition}";
+    }
+
+    /**
      * Retorna estatísticas de vendas agregadas (Hoje, Semana, Mês) em uma única consulta.
      */
     public function getSalesStats()
     {
+        $salesFilter = $this->getSalesFilterCondition();
         $stmt = $this->conn->query("
             SELECT 
                 SUM(CASE WHEN created_at >= NOW() - INTERVAL 1 DAY THEN quantity ELSE 0 END) as hoje,
@@ -26,6 +79,7 @@ class DashboardService
                 SUM(CASE WHEN created_at >= NOW() - INTERVAL 30 DAY THEN quantity ELSE 0 END) as mes
             FROM inventory_movements 
             WHERE type = 'saida' 
+            AND {$salesFilter}
             AND created_at >= NOW() - INTERVAL 30 DAY
         ");
         
@@ -73,10 +127,12 @@ class DashboardService
         // Se precisar de dias com 0 vendas, o ideal é tratar no PHP ou ter tabela de calendário.
         // Vamos usar Group By simples data, o Chart.js lida bem se passarmos as labels corretas.
         
+        $salesFilter = $this->getSalesFilterCondition();
         $stmt = $this->conn->prepare("
             SELECT DATE(created_at) as data, COALESCE(SUM(quantity), 0) as total 
             FROM inventory_movements 
             WHERE type = 'saida' 
+            AND {$salesFilter}
             AND created_at >= DATE(NOW()) - INTERVAL ? DAY
             GROUP BY DATE(created_at)
             ORDER BY data ASC
@@ -117,10 +173,12 @@ class DashboardService
      */
     public function getDiaMaisVendas()
     {
+        $salesFilter = $this->getSalesFilterCondition();
         $stmt = $this->conn->query("
             SELECT DAYNAME(created_at) as dia, COALESCE(SUM(quantity), 0) as total 
             FROM inventory_movements 
             WHERE type = 'saida' 
+            AND {$salesFilter}
             AND created_at >= NOW() - INTERVAL 30 DAY 
             GROUP BY DAYNAME(created_at) 
             ORDER BY total DESC 
@@ -155,11 +213,13 @@ class DashboardService
      */
     public function getProdutosMaisVendidos($dias = 30, $limite = 5)
     {
+        $salesFilter = $this->getSalesFilterCondition('m');
         $stmt = $this->conn->prepare("
             SELECT p.name, SUM(m.quantity) as total 
             FROM inventory_movements m 
             JOIN products p ON m.product_id = p.id 
             WHERE m.type = 'saida' 
+            AND {$salesFilter}
             AND m.created_at >= NOW() - INTERVAL ? DAY 
             GROUP BY p.id, p.name 
             ORDER BY total DESC 

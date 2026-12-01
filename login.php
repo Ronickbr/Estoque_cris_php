@@ -4,7 +4,7 @@ require_once __DIR__ . '/includes/funcoes.php';
 
 // Redirecionar se já estiver logado
 if (estaLogado()) {
-    header('Location: /index.php');
+    redirect('/index.php');
     exit;
 }
 
@@ -34,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST' && !isset($_POST['criar_usuario'])) {
                 $_SESSION['usuario_nivel'] = $usuario['nivel'];
                 
                 // Redirecionar para a página inicial
-                header('Location: /index.php');
+                redirect('/index.php');
                 exit;
             } else {
                 $erro = 'Usuário ou senha incorretos.';
@@ -122,7 +122,7 @@ $titulo = 'Login';
             </div>
             
             <div class="mb-3">
-                <a href="/redefinir-senha.php">Esqueceu a senha?</a>
+                <a href="<?php echo url('/redefinir-senha.php'); ?>">Esqueceu a senha?</a>
             </div>
             
             <button class="w-100 btn btn-lg btn-primary mb-3" type="submit">Entrar</button>
@@ -144,7 +144,7 @@ $titulo = 'Login';
                     <h5 class="modal-title" id="modalCriarUsuarioLabel">Criar Novo Usuário</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <form method="post" action="/criar_usuario.php">
+                <form method="post" action="<?php echo url('/criar_usuario.php'); ?>">
                     <?php echo campoCsrf(); ?>
                     <div class="modal-body">
                         <div class="mb-3">

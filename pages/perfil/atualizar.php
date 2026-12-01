@@ -14,7 +14,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (empty($nome) || empty($email)) {
         $_SESSION['mensagem'] = mensagem('danger', 'Todos os campos são obrigatórios.');
-        header('Location: /pages/perfil/index.php');
+        redirect('/pages/perfil/index.php');
         exit;
     }
 
@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($stmt->execute()) {
             $_SESSION['mensagem'] = mensagem('success', 'Perfil atualizado com sucesso!');
-            header('Location: /pages/perfil/index.php');
+            redirect('/pages/perfil/index.php');
             exit;
         } else {
             echo "Erro ao cadastrar usuário.";
@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-header('Location: /pages/perfil/index.php');
+redirect('/pages/perfil/index.php');
 exit;
 ?>
 

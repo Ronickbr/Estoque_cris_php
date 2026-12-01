@@ -50,8 +50,20 @@ try {
 }
 
 // Buscar movimentações com filtros
+$movements = [];
+$totalEntradas = 0;
+$totalSaidas = 0;
 try {
-    $sql = "SELECT m.id, m.product_id, m.type, m.quantity, m.created_at, m.notes, 
+    $hasReasonColumn = false;
+    try {
+        $colCheck = $conn->query("SHOW COLUMNS FROM inventory_movements LIKE 'movement_reason'");
+        $hasReasonColumn = $colCheck && $colCheck->fetch(PDO::FETCH_ASSOC) !== false;
+    } catch (PDOException $e) {
+        $hasReasonColumn = false;
+    }
+
+    $reasonSelect = $hasReasonColumn ? "m.movement_reason," : "NULL AS movement_reason,";
+    $sql = "SELECT m.id, m.product_id, m.type, {$reasonSelect} m.quantity, m.created_at, m.notes, 
                    p.name as product_name, mf.name as manufacturer_name
             FROM inventory_movements m
             JOIN products p ON m.product_id = p.id
@@ -421,7 +433,17 @@ include __DIR__ . '/../../includes/header.php';
                                     <label class="form-label">Data da Movimentação (opcional)</label>
                                     <input type="date" name="movement_dates[]" class="form-control" value="<?php echo date('Y-m-d'); ?>">
                                 </div>
-                                <div class="col-12 col-md-9 mt-2">
+                                <div class="col-12 col-md-4 mt-2">
+                                    <label class="form-label">Motivo / Categoria</label>
+                                    <select name="movement_reasons[]" class="form-select movement-reason-select" required>
+                                        <option value="venda" selected>Venda</option>
+                                        <option value="perda">Perda / Avaria</option>
+                                        <option value="ajuste">Ajuste de Inventário</option>
+                                        <option value="transferencia">Transferência</option>
+                                        <option value="compra">Compra / Reposição</option>
+                                    </select>
+                                </div>
+                                <div class="col-12 col-md-5 mt-2">
                                     <label class="form-label">Observações</label>
                                     <input type="text" name="notes[]" class="form-control">
                                 </div>
@@ -569,12 +591,27 @@ include __DIR__ . '/../../includes/header.php';
                             <th>Produto</th>
                             <th>Fabricante</th>
                             <th>Tipo</th>
+                            <th>Motivo</th>
                             <th>Quantidade</th>
                             <th>Observações</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($movements as $mov): ?>
+                        <?php
+                        $reasonLabels = [
+                            'venda' => ['label' => 'Venda', 'class' => 'movement-reason-venda'],
+                            'perda' => ['label' => 'Perda', 'class' => 'movement-reason-perda'],
+                            'ajuste' => ['label' => 'Ajuste', 'class' => 'movement-reason-ajuste'],
+                            'transferencia' => ['label' => 'Transferência', 'class' => 'movement-reason-transferencia'],
+                            'compra' => ['label' => 'Compra', 'class' => 'movement-reason-compra'],
+                            'outro' => ['label' => 'Outro', 'class' => 'movement-reason-legado'],
+                        ];
+                        foreach ($movements as $mov):
+                            $reasonKey = $mov['movement_reason'] ?? null;
+                            $reasonMeta = ($reasonKey !== null && isset($reasonLabels[$reasonKey]))
+                                ? $reasonLabels[$reasonKey]
+                                : ['label' => 'Legado', 'class' => 'movement-reason-legado'];
+                        ?>
                         <tr>
                             <td><?php echo formatarData($mov['created_at']); ?></td>
                             <td><?php echo htmlspecialchars($mov['product_name']); ?></td>
@@ -585,6 +622,11 @@ include __DIR__ . '/../../includes/header.php';
                                 <?php else: ?>
                                 <span class="badge bg-danger">Saída</span>
                                 <?php endif; ?>
+                            </td>
+                            <td>
+                                <span class="movement-reason-badge <?= $reasonMeta['class']; ?>">
+                                    <?= htmlspecialchars($reasonMeta['label']); ?>
+                                </span>
                             </td>
                             <td><?php echo $mov['quantity']; ?></td>
                             <td><?php echo htmlspecialchars($mov['notes'] ?? '-'); ?></td>
@@ -638,6 +680,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (input.type !== 'date') {
                 if (input.name === 'types[]') {
                     input.value = 'saida'; // Define saída como padrão
+                } else if (input.name === 'movement_reasons[]') {
+                    input.value = 'venda'; // Define venda como padrão para saída
                 } else {
                     input.value = '';
                 }
@@ -715,10 +759,16 @@ document.addEventListener('DOMContentLoaded', function() {
             const selectedOption = productSelect.options[productSelect.selectedIndex];
             const stock = parseInt(selectedOption.dataset.stock) || 0;
             const quantityInput = linha.querySelector('input[name="quantities[]"]');
+            const reasonSelect = linha.querySelector('select[name="movement_reasons[]"]');
             
             if (e.target.value === 'saida') {
                 quantityInput.max = stock;
                 quantityInput.placeholder = `Máximo: ${stock}`;
+                if (reasonSelect) reasonSelect.value = 'venda';
+            } else if (e.target.value === 'entrada') {
+                quantityInput.removeAttribute('max');
+                quantityInput.placeholder = 'Quantidade';
+                if (reasonSelect) reasonSelect.value = 'compra';
             } else {
                 quantityInput.removeAttribute('max');
                 quantityInput.placeholder = 'Quantidade';

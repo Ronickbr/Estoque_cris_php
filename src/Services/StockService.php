@@ -7,6 +7,8 @@ use Exception;
 
 class StockService
 {
+    public const ALLOWED_REASONS = ['venda', 'perda', 'ajuste', 'transferencia', 'compra', 'outro'];
+
     private $conn;
 
     public function __construct(PDO $conn)
@@ -45,9 +47,9 @@ class StockService
 
         $stmtInsert = $this->conn->prepare("
             INSERT INTO inventory_movements 
-            (id, product_id, type, quantity, notes, created_at, created_by)
+            (id, product_id, type, movement_reason, quantity, notes, created_at, created_by)
             VALUES 
-            (UUID(), ?, ?, ?, ?, NOW(), ?)
+            (UUID(), ?, ?, 'ajuste', ?, ?, NOW(), ?)
         ");
 
         $reconciledCount = 0;
@@ -84,9 +86,9 @@ class StockService
         $stmtLock = $this->conn->prepare("SELECT id, name, stock FROM products WHERE id = ? FOR UPDATE");
         $stmtInsert = $this->conn->prepare("
             INSERT INTO inventory_movements 
-            (id, product_id, type, quantity, notes, created_at, created_by) 
+            (id, product_id, type, movement_reason, quantity, notes, created_at, created_by) 
             VALUES 
-            (UUID(), ?, ?, ?, ?, ?, ?)
+            (?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $stmtUpdate = $this->conn->prepare("
             UPDATE products 
@@ -100,9 +102,13 @@ class StockService
             $pId = $m['product_id'];
             $type = $m['type'];
             $qty = (int)$m['quantity'];
+            $reason = isset($m['movement_reason']) && $m['movement_reason'] !== '' ? $m['movement_reason'] : null;
 
             if (!in_array($type, ['entrada', 'saida'])) {
                 throw new Exception("Tipo de movimentação inválido: {$type}");
+            }
+            if ($reason !== null && !in_array($reason, self::ALLOWED_REASONS, true)) {
+                throw new Exception("Motivo de movimentação inválido: {$reason}");
             }
             if ($qty <= 0) {
                 throw new Exception("Quantidade deve ser maior que zero.");
@@ -132,15 +138,21 @@ class StockService
         }
 
         // Inserir movimentações
+        $insertedIds = [];
         foreach ($movements as $m) {
+            $reason = isset($m['movement_reason']) && $m['movement_reason'] !== '' ? $m['movement_reason'] : null;
+            $movementId = !empty($m['id']) ? (string)$m['id'] : self::generateUuid();
             $stmtInsert->execute([
+                $movementId,
                 $m['product_id'],
                 $m['type'],
+                $reason,
                 (int)$m['quantity'],
                 !empty($m['notes']) ? $m['notes'] : null,
                 $m['created_at'],
                 $usuarioId
             ]);
+            $insertedIds[] = $movementId;
         }
 
         // Atualizar estoque dos produtos
@@ -149,5 +161,13 @@ class StockService
         }
 
         return count($movements);
+    }
+
+    public static function generateUuid(): string
+    {
+        $bytes = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
     }
 }
