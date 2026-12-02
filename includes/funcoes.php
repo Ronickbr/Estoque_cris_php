@@ -140,5 +140,22 @@ function getNomeFabricante($conn, $id) {
     $fabricante = $stmt->fetch(PDO::FETCH_ASSOC);
     return $fabricante ? $fabricante['nome'] : 'Desconhecido';
 }
+
+// Garantir que a coluna is_active exista na tabela products
+function ensureProductActiveColumn(PDO $conn): void {
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $col = $conn->query("SHOW COLUMNS FROM products LIKE 'is_active'")->fetch(PDO::FETCH_ASSOC);
+        if (!$col) {
+            $conn->exec("ALTER TABLE products ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER min_stock, ADD INDEX idx_products_is_active (is_active)");
+        }
+    } catch (Throwable $e) {
+        // Ignora caso o banco seja somente leitura ou não suporte SHOW COLUMNS (ex: SQLite em testes)
+    }
+}
 }
 ?>

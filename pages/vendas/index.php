@@ -68,6 +68,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect('/pages/vendas/index.php?import_id=' . urlencode($importId));
         }
 
+        if ($action === 'resolve_mappings_batch' && $importId !== '') {
+            $rawMappings = [];
+            if (!empty($_POST['mappings_json'])) {
+                $decoded = json_decode((string)$_POST['mappings_json'], true);
+                if (is_array($decoded)) {
+                    $rawMappings = $decoded;
+                }
+            } elseif (isset($_POST['mappings']) && is_array($_POST['mappings'])) {
+                $rawMappings = $_POST['mappings'];
+            }
+
+            $toSave = [];
+            foreach ($rawMappings as $m) {
+                if (!is_array($m)) {
+                    continue;
+                }
+                $productId = trim((string)($m['product_id'] ?? ''));
+                if ($productId === '') {
+                    continue;
+                }
+                $externalCode = trim((string)($m['external_code'] ?? ''));
+                $storeCode = trim((string)($m['store_code'] ?? ''));
+                $key = $storeCode . "\0" . $externalCode;
+                $toSave[$key] = [
+                    'external_code' => $externalCode,
+                    'store_code' => $storeCode,
+                    'product_id' => $productId,
+                    'expected_name' => trim((string)($m['expected_name'] ?? '')),
+                    'mapping_id' => trim((string)($m['mapping_id'] ?? '')),
+                ];
+            }
+
+            if (empty($toSave)) {
+                throw new Exception('Selecione pelo menos um produto oficial para salvar e confirmar.');
+            }
+
+            $startedTx = !$conn->inTransaction();
+            if ($startedTx) {
+                $conn->beginTransaction();
+            }
+            try {
+                foreach ($toSave as $item) {
+                    $salesService->saveMapping(
+                        $item['external_code'],
+                        $item['product_id'],
+                        $item['store_code'],
+                        null,
+                        $item['expected_name'] !== '' ? $item['expected_name'] : null,
+                        'Confirmado na importação',
+                        true,
+                        $usuarioIntId,
+                        $item['mapping_id'] !== '' ? $item['mapping_id'] : null
+                    );
+                }
+                if ($startedTx) {
+                    $conn->commit();
+                }
+            } catch (Throwable $txErr) {
+                if ($startedTx && $conn->inTransaction()) {
+                    $conn->rollBack();
+                }
+                throw $txErr;
+            }
+
+            $savedCount = count($toSave);
+            $_SESSION['mensagem'] = mensagem('success', $savedCount . ' vínculo(s) salvo(s) e confirmado(s) com sucesso!');
+            redirect('/pages/vendas/index.php?import_id=' . urlencode($importId));
+        }
+
         if ($action === 'confirm_import' && $importId !== '') {
             $selectedProducts = isset($_POST['selected_products']) && is_array($_POST['selected_products'])
                 ? $_POST['selected_products']
@@ -109,11 +178,12 @@ if ($importId !== '') {
 }
 
 // Fetch official products for resolution dropdowns
+ensureProductActiveColumn($conn);
 $allProducts = $conn->query("
-    SELECT p.id, p.name, p.stock, mf.name AS manufacturer_name
+    SELECT p.id, p.name, p.stock, p.is_active, mf.name AS manufacturer_name
     FROM products p
     LEFT JOIN manufacturers mf ON p.manufacturer_id = mf.id
-    ORDER BY p.name ASC
+    ORDER BY p.is_active DESC, p.name ASC
 ")->fetchAll(PDO::FETCH_ASSOC);
 
 require_once __DIR__ . '/../../includes/header.php';
@@ -378,66 +448,93 @@ require_once __DIR__ . '/../../includes/header.php';
 
         <!-- TAB 2: PENDÊNCIAS & CONFERÊNCIA -->
         <div class="tab-pane fade" id="tab-pendentes">
-            <div class="card shadow-sm">
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Linha</th>
-                                    <th>Loja</th>
-                                    <th>Código</th>
-                                    <th>Nome na Planilha</th>
-                                    <th class="text-center">Qtd</th>
-                                    <th>Situação / Observação</th>
-                                    <th style="min-width: 320px;">Associar Produto Oficial</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (empty($pending)): ?>
-                                    <tr><td colspan="7" class="text-center py-4 text-muted">Nenhuma pendência encontrada!</td></tr>
-                                <?php else: ?>
-                                    <?php foreach ($pending as $p): ?>
+            <form method="POST" id="resolveMappingsForm">
+                <?= campoCsrf() ?>
+                <input type="hidden" name="action" value="resolve_mappings_batch">
+                <input type="hidden" name="import_id" value="<?= htmlspecialchars($imp['id']) ?>">
+                <input type="hidden" name="mappings_json" id="mappingsJsonInput" value="">
+
+                <div class="card shadow-sm">
+                    <?php if (!empty($pending)): ?>
+                    <div class="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span class="text-muted small">
+                            <i class="bi bi-info-circle me-1"></i>
+                            Selecione os produtos oficiais desejados e clique em <strong>Salvar &amp; Confirmar</strong> para aplicar todas as associações de uma vez.
+                        </span>
+                        <button type="submit" class="btn btn-primary pending-save-btn" disabled>
+                            <i class="bi bi-save me-1"></i> Salvar &amp; Confirmar (<span class="pending-selected-count">0</span>)
+                        </button>
+                    </div>
+                    <?php endif; ?>
+
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
                                     <tr>
-                                        <td class="font-monospace"><?= (int)$p['row_number'] ?></td>
-                                        <td><?= $p['store_code'] !== '' ? htmlspecialchars($p['store_code']) : '<span class="text-muted">Global</span>' ?></td>
-                                        <td><span class="badge bg-light text-dark border font-monospace"><?= htmlspecialchars($p['external_code']) ?></span></td>
-                                        <td><?= htmlspecialchars($p['original_name']) ?></td>
-                                        <td class="text-center fw-bold"><?= (int)$p['quantity'] ?></td>
-                                        <td>
-                                            <span class="badge bg-warning text-dark mb-1"><?= htmlspecialchars($p['status']) ?></span><br>
-                                            <small class="text-muted"><?= htmlspecialchars($p['status_message']) ?></small>
-                                        </td>
-                                        <td>
-                                            <form method="POST" class="d-flex gap-2 align-items-center">
-                                                <?= campoCsrf() ?>
-                                                <input type="hidden" name="action" value="resolve_mapping">
-                                                <input type="hidden" name="import_id" value="<?= htmlspecialchars($imp['id']) ?>">
-                                                <input type="hidden" name="external_code" value="<?= htmlspecialchars($p['external_code']) ?>">
-                                                <input type="hidden" name="store_code" value="<?= htmlspecialchars($p['store_code']) ?>">
-                                                <input type="hidden" name="expected_name" value="<?= htmlspecialchars($p['original_name']) ?>">
-                                                <input type="hidden" name="mapping_id" value="<?= htmlspecialchars((string)$p['mapping_id']) ?>">
-                                                <select name="product_id" class="form-select form-select-sm" required>
+                                        <th>Linha</th>
+                                        <th>Loja</th>
+                                        <th>Código</th>
+                                        <th>Nome na Planilha</th>
+                                        <th class="text-center">Qtd</th>
+                                        <th>Situação / Observação</th>
+                                        <th style="min-width: 320px;">Associar Produto Oficial</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if (empty($pending)): ?>
+                                        <tr><td colspan="7" class="text-center py-4 text-muted">Nenhuma pendência encontrada!</td></tr>
+                                    <?php else: ?>
+                                        <?php foreach ($pending as $idx => $p): ?>
+                                        <tr>
+                                            <td class="font-monospace"><?= (int)$p['row_number'] ?></td>
+                                            <td><?= $p['store_code'] !== '' ? htmlspecialchars($p['store_code']) : '<span class="text-muted">Global</span>' ?></td>
+                                            <td><span class="badge bg-light text-dark border font-monospace"><?= htmlspecialchars($p['external_code']) ?></span></td>
+                                            <td><?= htmlspecialchars($p['original_name']) ?></td>
+                                            <td class="text-center fw-bold"><?= (int)$p['quantity'] ?></td>
+                                            <td>
+                                                <span class="badge bg-warning text-dark mb-1"><?= htmlspecialchars($p['status']) ?></span><br>
+                                                <small class="text-muted"><?= htmlspecialchars($p['status_message']) ?></small>
+                                            </td>
+                                            <td>
+                                                <input type="hidden" name="mappings[<?= $idx ?>][external_code]" value="<?= htmlspecialchars($p['external_code']) ?>">
+                                                <input type="hidden" name="mappings[<?= $idx ?>][store_code]" value="<?= htmlspecialchars($p['store_code']) ?>">
+                                                <input type="hidden" name="mappings[<?= $idx ?>][expected_name]" value="<?= htmlspecialchars($p['original_name']) ?>">
+                                                <input type="hidden" name="mappings[<?= $idx ?>][mapping_id]" value="<?= htmlspecialchars((string)$p['mapping_id']) ?>">
+                                                <select name="mappings[<?= $idx ?>][product_id]"
+                                                        class="form-select form-select-sm pending-product-select"
+                                                        data-external-code="<?= htmlspecialchars($p['external_code']) ?>"
+                                                        data-store-code="<?= htmlspecialchars($p['store_code']) ?>"
+                                                        data-expected-name="<?= htmlspecialchars($p['original_name']) ?>"
+                                                        data-mapping-id="<?= htmlspecialchars((string)$p['mapping_id']) ?>">
                                                     <option value="">-- Escolha o produto --</option>
                                                     <?php foreach ($allProducts as $prod): ?>
                                                         <option value="<?= htmlspecialchars($prod['id']) ?>" <?= ($p['product_id'] === $prod['id']) ? 'selected' : '' ?>>
-                                                            <?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)
+                                                            <?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)<?= ((int)($prod['is_active'] ?? 1) === 0) ? ' [Inativo]' : '' ?>
                                                         </option>
                                                     <?php endforeach; ?>
                                                 </select>
-                                                <button type="submit" class="btn btn-sm btn-primary text-nowrap">
-                                                    <i class="bi bi-save me-1"></i> Salvar &amp; Confirmar
-                                                </button>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
+                                            </td>
+                                        </tr>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
+
+                    <?php if (!empty($pending)): ?>
+                    <div class="card-footer bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span class="text-muted small">
+                            Somente as linhas com produto oficial selecionado serão salvas e confirmadas.
+                        </span>
+                        <button type="submit" class="btn btn-primary pending-save-btn" disabled>
+                            <i class="bi bi-save me-1"></i> Salvar &amp; Confirmar (<span class="pending-selected-count">0</span>)
+                        </button>
+                    </div>
+                    <?php endif; ?>
                 </div>
-            </div>
+            </form>
         </div>
 
         <!-- TAB 3: ERROS & DUPLICIDADES -->
@@ -538,6 +635,53 @@ document.addEventListener('DOMContentLoaded', function () {
                 `;
                 tbody.appendChild(tr);
             });
+        });
+    }
+
+    const resolveMappingsForm = document.getElementById('resolveMappingsForm');
+    if (resolveMappingsForm) {
+        const selects = resolveMappingsForm.querySelectorAll('.pending-product-select');
+        const saveBtns = resolveMappingsForm.querySelectorAll('.pending-save-btn');
+        const countBadges = resolveMappingsForm.querySelectorAll('.pending-selected-count');
+        const jsonInput = document.getElementById('mappingsJsonInput');
+
+        const updatePendingCount = () => {
+            let count = 0;
+            selects.forEach(sel => {
+                if (sel.value !== '') count++;
+            });
+            countBadges.forEach(el => { el.textContent = count; });
+            saveBtns.forEach(btn => { btn.disabled = count === 0; });
+        };
+
+        selects.forEach(sel => sel.addEventListener('change', updatePendingCount));
+        updatePendingCount();
+
+        resolveMappingsForm.addEventListener('submit', function (e) {
+            const payload = [];
+            selects.forEach(sel => {
+                if (sel.value !== '') {
+                    payload.push({
+                        external_code: sel.dataset.externalCode || '',
+                        store_code: sel.dataset.storeCode || '',
+                        expected_name: sel.dataset.expectedName || '',
+                        mapping_id: sel.dataset.mappingId || '',
+                        product_id: sel.value
+                    });
+                }
+            });
+
+            if (payload.length === 0) {
+                e.preventDefault();
+                return;
+            }
+
+            if (jsonInput) {
+                jsonInput.value = JSON.stringify(payload);
+                resolveMappingsForm.querySelectorAll('[name^="mappings["]').forEach(el => {
+                    el.disabled = true;
+                });
+            }
         });
     }
 

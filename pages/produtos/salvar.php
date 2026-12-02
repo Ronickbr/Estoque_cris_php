@@ -4,12 +4,14 @@ require_once __DIR__ . '/../../config/database.php';
 
 verificarLogin();
 exigirCsrf('/pages/produtos/index.php');
+ensureProductActiveColumn($conn);
 
 // Recebe e limpa os dados do formulário
 $nome = limparEntrada($_POST['name'] ?? '');
 $fabricante_id = limparEntrada($_POST['manufacturer_id'] ?? '');
 $estoque = limparEntrada($_POST['stock'] ?? '');
 $estoque_minimo = limparEntrada($_POST['min_stock'] ?? '');
+$is_active = isset($_POST['is_active']) && (string)$_POST['is_active'] === '0' ? 0 : 1;
 
 // Validações básicas
 if (empty($nome) || empty($fabricante_id) || !is_numeric($estoque) || !is_numeric($estoque_minimo) || $estoque < 0 || $estoque_minimo < 0) {
@@ -57,9 +59,9 @@ try {
     }
 
     // Prepara e executa a query para inserir o produto
-    $sql = "INSERT INTO products (id, name, manufacturer_id, stock, min_stock, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())";
+    $sql = "INSERT INTO products (id, name, manufacturer_id, stock, min_stock, is_active, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())";
     $stmt = $conn->prepare($sql);
-    $stmt->execute([$id, $nome, $fabricante_id, $estoque, $estoque_minimo, $image_url]);
+    $stmt->execute([$id, $nome, $fabricante_id, $estoque, $estoque_minimo, $is_active, $image_url]);
 
     // Registra a movimentação inicial do estoque
     if ($estoque > 0) {

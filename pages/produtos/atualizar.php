@@ -5,6 +5,7 @@ require_once __DIR__ . '/../../config/database.php';
 // Verifica se usuário está logado
 verificarLogin();
 exigirCsrf('/pages/produtos/index.php');
+ensureProductActiveColumn($conn);
 
 // Recebe e limpa os dados do formulário
 $id = limparEntrada($_POST['id'] ?? '');
@@ -12,6 +13,7 @@ $name = limparEntrada($_POST['name'] ?? '');
 $manufacturer_id = limparEntrada($_POST['manufacturer_id'] ?? '');
 $stock = limparEntrada($_POST['stock'] ?? '');
 $min_stock = limparEntrada($_POST['min_stock'] ?? '');
+$is_active = isset($_POST['is_active']) && (string)$_POST['is_active'] === '0' ? 0 : 1;
 
 // Validações básicas
 if (empty($id) || empty($name) || empty($manufacturer_id) || !is_numeric($stock) || !is_numeric($min_stock) || $stock < 0 || $min_stock < 0) {
@@ -71,8 +73,8 @@ try {
     }
 
     // Prepara a query de atualização
-    $sql = "UPDATE products SET name = ?, manufacturer_id = ?, stock = ?, min_stock = ?, image_url = ?, updated_at = NOW() WHERE id = ?";
-    $params = [$name, $manufacturer_id, $stock, $min_stock, $image_url, $id];
+    $sql = "UPDATE products SET name = ?, manufacturer_id = ?, stock = ?, min_stock = ?, is_active = ?, image_url = ?, updated_at = NOW() WHERE id = ?";
+    $params = [$name, $manufacturer_id, $stock, $min_stock, $is_active, $image_url, $id];
 
     // Executa a atualização
     $stmt = $conn->prepare($sql);

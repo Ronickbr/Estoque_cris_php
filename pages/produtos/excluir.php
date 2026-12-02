@@ -24,7 +24,11 @@ try {
     $stmtImg->execute([$id]);
     $imgUrl = $stmtImg->fetchColumn();
 
-    // Primeiro, excluir os movimentos do estoque relacionados
+    // Excluir primeiro as saídas para evitar estoque intermediário negativo no trigger trg_movements_after_delete
+    $stmtSaidas = $conn->prepare("DELETE FROM inventory_movements WHERE product_id = ? AND type = 'saida'");
+    $stmtSaidas->execute([$id]);
+
+    // Em seguida, excluir os demais movimentos do estoque relacionados
     $stmtMovimentos = $conn->prepare("DELETE FROM inventory_movements WHERE product_id = ?");
     $stmtMovimentos->execute([$id]);
     

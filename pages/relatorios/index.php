@@ -32,7 +32,8 @@ try {
 
 // Buscar produtos
 try {
-    $sql = "SELECT p.id, p.name, p.manufacturer_id, p.stock as current_stock
+    ensureProductActiveColumn($conn);
+    $sql = "SELECT p.id, p.name, p.manufacturer_id, p.stock as current_stock, p.is_active
            FROM products p 
            LEFT JOIN manufacturers mf ON p.manufacturer_id = mf.id
            WHERE 1=1";
@@ -500,7 +501,7 @@ include __DIR__ . '/../../includes/header.php';
                             <option value="">Todos os produtos</option>
                             <?php foreach ($products as $p): ?>
                             <option value="<?php echo $p['id']; ?>" <?php echo ($product_id == $p['id']) ? 'selected' : ''; ?>>
-                                <?php echo htmlspecialchars($p['name']); ?>
+                                <?php echo htmlspecialchars($p['name']) . (((int)($p['is_active'] ?? 1) === 0) ? ' [Inativo]' : ''); ?>
                             </option>
                             <?php endforeach; ?>
                         </select>
@@ -717,9 +718,10 @@ document.addEventListener('DOMContentLoaded', function() {
         filteredProducts.forEach(p => {
             const option = document.createElement('option');
             const stock = parseInt(p.current_stock) || 0;
+            const inactiveTag = (parseInt(p.is_active ?? 1, 10) === 0) ? ' [Inativo]' : '';
             
             option.value = p.id;
-            option.innerHTML = `${p.name.padEnd(30)} [${stock}]`;
+            option.textContent = `${p.name.padEnd(30)} [${stock}]${inactiveTag}`;
             option.dataset.stock = stock;
             
             if (stock === 0) {

@@ -4,20 +4,31 @@ require_once __DIR__ . '/../../includes/funcoes.php';
 require_once __DIR__ . '/../../config/database.php';
 
 verificarLogin();
+ensureProductActiveColumn($conn);
 
 // Configurar filtros
 $name = limparEntrada($_GET['name'] ?? '');
 $manufacturer_id = limparEntrada($_GET['manufacturer'] ?? '');
 $stock = limparEntrada($_GET['stock'] ?? '');
+$status = limparEntrada($_GET['status'] ?? 'active');
+if (!in_array($status, ['active', 'inactive', 'all'], true)) {
+    $status = 'active';
+}
 
 // Construir consulta com filtros
-$sql = "SELECT p.id, p.name, p.stock, p.min_stock, p.manufacturer_id, p.image_url,
+$sql = "SELECT p.id, p.name, p.stock, p.min_stock, p.is_active, p.manufacturer_id, p.image_url,
                m.name as manufacturer_name, m.logo_url 
         FROM products p 
         LEFT JOIN manufacturers m ON p.manufacturer_id = m.id";
 
 $where = [];
 $params = [];
+
+if ($status === 'active') {
+    $where[] = "p.is_active = 1";
+} elseif ($status === 'inactive') {
+    $where[] = "p.is_active = 0";
+}
 
 if (!empty($name)) {
     $where[] = "p.name LIKE ?";
@@ -357,13 +368,13 @@ include __DIR__ . '/../../includes/header.php';
         </div>
         <div class="card-body">
             <form action="" method="get" class="row g-3">
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-3">
                     <div class="form-floating">
                         <input type="text" class="form-control" id="name" name="name" value="<?php echo $name; ?>" placeholder="Nome do produto">
                         <label for="name">Nome do produto</label>
                     </div>
                 </div>
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-3">
                     <div class="form-floating">
                         <select class="form-select" id="manufacturer" name="manufacturer">
                             <option value="">Selecione um fabricante</option>
@@ -376,7 +387,7 @@ include __DIR__ . '/../../includes/header.php';
                         <label for="manufacturer">Fabricante</label>
                     </div>
                 </div>
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-3">
                     <div class="form-floating">
                         <select class="form-select" id="stock" name="stock">
                             <option value="">Todos os níveis</option>
@@ -385,6 +396,16 @@ include __DIR__ . '/../../includes/header.php';
                             <option value="high" <?php echo ($stock == 'high') ? 'selected' : ''; ?>>Estoque Alto</option>
                         </select>
                         <label for="stock">Nível de Estoque</label>
+                    </div>
+                </div>
+                <div class="col-12 col-md-3">
+                    <div class="form-floating">
+                        <select class="form-select" id="status" name="status">
+                            <option value="active" <?php echo ($status === 'active') ? 'selected' : ''; ?>>Ativos</option>
+                            <option value="all" <?php echo ($status === 'all') ? 'selected' : ''; ?>>Todos</option>
+                            <option value="inactive" <?php echo ($status === 'inactive') ? 'selected' : ''; ?>>Inativos</option>
+                        </select>
+                        <label for="status">Status</label>
                     </div>
                 </div>
                 <div class="col-12">
@@ -420,11 +441,14 @@ include __DIR__ . '/../../includes/header.php';
                     </td>
                 </tr>
                 <?php else: ?>
-                <?php foreach ($products as $product): ?>
-                <tr class="product-card" 
+                <?php foreach ($products as $product):
+                    $isInactive = isset($product['is_active']) && (int)$product['is_active'] === 0;
+                ?>
+                <tr class="product-card <?php echo $isInactive ? 'opacity-75' : ''; ?>" 
                     data-id="<?php echo $product['id']; ?>" 
                     data-manufacturer-id="<?php echo $product['manufacturer_id']; ?>" 
-                    data-min-stock="<?php echo $product['min_stock']; ?>">
+                    data-min-stock="<?php echo $product['min_stock']; ?>"
+                    data-is-active="<?php echo $isInactive ? '0' : '1'; ?>">
                     <td>
                         <div class="d-flex align-items-center">
                             <?php if ($product['image_url']): ?>
@@ -440,6 +464,9 @@ include __DIR__ . '/../../includes/header.php';
                                  title="<?php echo htmlspecialchars($product['name']); ?>">
                                 <?php echo htmlspecialchars($product['name']); ?>
                             </div>
+                            <?php if ($isInactive): ?>
+                                <span class="badge bg-secondary ms-2" title="Produto não está mais sendo vendido">Inativo</span>
+                            <?php endif; ?>
                         </div>
                     </td>
                     <td>
@@ -533,16 +560,25 @@ include __DIR__ . '/../../includes/header.php';
                                 <label for="manufacturer_id">Fabricante *</label>
                             </div>
                         </div>
-                        <div class="col-12 col-md-6">
+                        <div class="col-12 col-md-4">
                             <div class="form-floating">
                                 <input type="number" class="form-control" id="stock" name="stock" min="0" required>
                                 <label for="stock">Estoque Inicial *</label>
                             </div>
                         </div>
-                        <div class="col-12 col-md-6">
+                        <div class="col-12 col-md-4">
                             <div class="form-floating">
                                 <input type="number" class="form-control" id="min_stock" name="min_stock" min="0" required>
                                 <label for="min_stock">Estoque Mínimo *</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="form-floating">
+                                <select class="form-select" id="is_active" name="is_active" required>
+                                    <option value="1" selected>Ativo (Em venda)</option>
+                                    <option value="0">Inativo (Fora de linha)</option>
+                                </select>
+                                <label for="is_active">Status *</label>
                             </div>
                         </div>
                         <div class="col-12">
@@ -593,16 +629,25 @@ include __DIR__ . '/../../includes/header.php';
                                 <label for="editar_manufacturer_id">Fabricante *</label>
                             </div>
                         </div>
-                        <div class="col-12 col-md-6">
+                        <div class="col-12 col-md-4">
                             <div class="form-floating">
                                 <input type="number" class="form-control" id="editar_stock" name="stock" min="0" required>
                                 <label for="editar_stock">Estoque *</label>
                             </div>
                         </div>
-                        <div class="col-12 col-md-6">
+                        <div class="col-12 col-md-4">
                             <div class="form-floating">
                                 <input type="number" class="form-control" id="editar_min_stock" name="min_stock" min="0" required>
                                 <label for="editar_min_stock">Estoque Mínimo *</label>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <div class="form-floating">
+                                <select class="form-select" id="editar_is_active" name="is_active" required>
+                                    <option value="1">Ativo (Em venda)</option>
+                                    <option value="0">Inativo (Fora de linha)</option>
+                                </select>
+                                <label for="editar_is_active">Status *</label>
                             </div>
                         </div>
                         <div class="col-12">
@@ -671,7 +716,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const name = row.querySelector('.product-name').textContent.trim();
             const manufacturer_id = row.dataset.manufacturerId;
             const min_stock = row.dataset.minStock;
-            const stock = row.querySelector('.stock-badge').textContent.trim();
+            const is_active = row.dataset.isActive ?? '1';
+            const stock = parseInt(row.querySelector('.stock-badge').textContent.trim(), 10) || 0;
             const image = row.querySelector('.product-image')?.src;
             
             // Preencher os campos
@@ -680,6 +726,7 @@ document.addEventListener('DOMContentLoaded', function() {
             document.getElementById('editar_manufacturer_id').value = manufacturer_id;
             document.getElementById('editar_stock').value = stock;
             document.getElementById('editar_min_stock').value = min_stock;
+            document.getElementById('editar_is_active').value = is_active;
             
             // Atualizar preview da imagem considerando o prefixo /estoque
             const previewDiv = document.getElementById('preview_image');

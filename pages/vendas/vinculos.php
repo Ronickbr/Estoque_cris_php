@@ -71,11 +71,12 @@ $search = trim((string)($_GET['q'] ?? ''));
 $filter = trim((string)($_GET['filtro'] ?? ''));
 $mappings = $salesService->listMappings($search, $filter);
 
+ensureProductActiveColumn($conn);
 $allProducts = $conn->query("
-    SELECT p.id, p.name, p.stock, mf.name AS manufacturer_name
+    SELECT p.id, p.name, p.stock, p.is_active, mf.name AS manufacturer_name
     FROM products p
     LEFT JOIN manufacturers mf ON p.manufacturer_id = mf.id
-    ORDER BY p.name ASC
+    ORDER BY p.is_active DESC, p.name ASC
 ")->fetchAll(PDO::FETCH_ASSOC);
 
 require_once __DIR__ . '/../../includes/header.php';
@@ -248,7 +249,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <select name="product_id" class="form-select" required>
                         <option value="">-- Selecione --</option>
                         <?php foreach ($allProducts as $prod): ?>
-                            <option value="<?= htmlspecialchars($prod['id']) ?>"><?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)</option>
+                            <option value="<?= htmlspecialchars($prod['id']) ?>"><?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)<?= ((int)($prod['is_active'] ?? 1) === 0) ? ' [Inativo]' : '' ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -290,7 +291,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <select name="product_id" id="edit_product_id" class="form-select" required>
                         <option value="">-- Selecione --</option>
                         <?php foreach ($allProducts as $prod): ?>
-                            <option value="<?= htmlspecialchars($prod['id']) ?>"><?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)</option>
+                            <option value="<?= htmlspecialchars($prod['id']) ?>"><?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)<?= ((int)($prod['is_active'] ?? 1) === 0) ? ' [Inativo]' : '' ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
