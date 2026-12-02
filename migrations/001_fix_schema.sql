@@ -13,8 +13,26 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- ------------------------------------------------------------
 ALTER TABLE `usuarios` 
     CHANGE COLUMN `id` `id` BIGINT NOT NULL AUTO_INCREMENT,
-    ADD COLUMN `external_id` VARCHAR(36) GENERATED ALWAYS AS (UUID()) VIRTUAL AFTER `id`,
+    ADD COLUMN `external_id` VARCHAR(36) NOT NULL DEFAULT '' AFTER `id`;
+
+UPDATE `usuarios`
+SET `external_id` = UUID()
+WHERE `external_id` = '' OR `external_id` IS NULL;
+
+ALTER TABLE `usuarios`
     ADD UNIQUE KEY `uk_usuarios_external_id` (`external_id`);
+
+DELIMITER //
+DROP TRIGGER IF EXISTS `trg_usuarios_before_insert_uuid`//
+CREATE TRIGGER `trg_usuarios_before_insert_uuid`
+BEFORE INSERT ON `usuarios`
+FOR EACH ROW
+BEGIN
+    IF NEW.`external_id` IS NULL OR NEW.`external_id` = '' THEN
+        SET NEW.`external_id` = UUID();
+    END IF;
+END//
+DELIMITER ;
 
 -- ------------------------------------------------------------
 -- 2. Corrigir inventory_movements.created_by para referenciar usuarios.id (BIGINT)

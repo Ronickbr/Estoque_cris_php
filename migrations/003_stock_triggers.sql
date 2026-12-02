@@ -17,6 +17,7 @@ AFTER INSERT ON `inventory_movements`
 FOR EACH ROW
 BEGIN
     DECLARE v_new_stock BIGINT;
+    DECLARE v_err_msg VARCHAR(128);
     
     -- Calcular novo estoque
     SET v_new_stock = (
@@ -34,8 +35,9 @@ BEGIN
     
     -- Validar estoque não-negativo (defesa em profundidade, CHECK constraint já existe)
     IF v_new_stock < 0 THEN
+        SET v_err_msg = LEFT(CONCAT('Estoque negativo detectado para produto ', NEW.`product_id`, ': ', v_new_stock), 128);
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = CONCAT('Estoque negativo detectado para produto ', NEW.`product_id`, ': ', v_new_stock);
+        SET MESSAGE_TEXT = v_err_msg;
     END IF;
 END//
 
@@ -49,6 +51,7 @@ AFTER UPDATE ON `inventory_movements`
 FOR EACH ROW
 BEGIN
     DECLARE v_new_stock BIGINT;
+    DECLARE v_err_msg VARCHAR(128);
     
     -- Só recalcular se campos relevantes mudaram
     IF OLD.`type` <> NEW.`type` OR OLD.`quantity` <> NEW.`quantity` OR OLD.`product_id` <> NEW.`product_id` THEN
@@ -68,10 +71,11 @@ BEGIN
             WHERE `id` = OLD.`product_id`;
             
             IF v_new_stock < 0 THEN
+                SET v_err_msg = LEFT(CONCAT('Estoque negativo no produto antigo ', OLD.`product_id`, ': ', v_new_stock), 128);
                 SIGNAL SQLSTATE '45000'
-                SET MESSAGE_TEXT = CONCAT('Estoque negativo no produto antigo ', OLD.`product_id`, ': ', v_new_stock);
+                SET MESSAGE_TEXT = v_err_msg;
             END IF;
-        END IF
+        END IF;
         
         -- Produto novo (ou mesmo produto se só type/quantity mudou)
         SET v_new_stock = (
@@ -86,8 +90,9 @@ BEGIN
         WHERE `id` = NEW.`product_id`;
         
         IF v_new_stock < 0 THEN
+            SET v_err_msg = LEFT(CONCAT('Estoque negativo no produto novo ', NEW.`product_id`, ': ', v_new_stock), 128);
             SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = CONCAT('Estoque negativo no produto novo ', NEW.`product_id`, ': ', v_new_stock);
+            SET MESSAGE_TEXT = v_err_msg;
         END IF;
     END IF;
 END//
@@ -102,6 +107,7 @@ AFTER DELETE ON `inventory_movements`
 FOR EACH ROW
 BEGIN
     DECLARE v_new_stock BIGINT;
+    DECLARE v_err_msg VARCHAR(128);
     
     SET v_new_stock = (
         SELECT COALESCE(SUM(CASE WHEN `type` = 'entrada' THEN `quantity` ELSE 0 END), 0) -
@@ -116,8 +122,9 @@ BEGIN
     WHERE `id` = OLD.`product_id`;
     
     IF v_new_stock < 0 THEN
+        SET v_err_msg = LEFT(CONCAT('Estoque negativo após delete no produto ', OLD.`product_id`, ': ', v_new_stock), 128);
         SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = CONCAT('Estoque negativo após delete no produto ', OLD.`product_id`, ': ', v_new_stock);
+        SET MESSAGE_TEXT = v_err_msg;
     END IF;
 END//
 
@@ -138,10 +145,10 @@ BEGIN
         SIGNAL SQLSTATE '45000'
         SET MESSAGE_TEXT = 'Estoque mínimo não pode ser negativo';
     END IF;
-    IF NEW.`stock` < NEW.`min_stock` THEN
-        -- Apenas warning, não bloqueia (pode ser intencional)
-        -- SIGNAL SQLSTATE '01000' SET MESSAGE_TEXT = 'Estoque inicial abaixo do mínimo';
-    END IF;
+    -- IF NEW.`stock` < NEW.`min_stock` THEN
+    --     Apenas warning, não bloqueia (pode ser intencional)
+    --     SIGNAL SQLSTATE '01000' SET MESSAGE_TEXT = 'Estoque inicial abaixo do mínimo';
+    -- END IF;
 END//
 
 -- ------------------------------------------------------------

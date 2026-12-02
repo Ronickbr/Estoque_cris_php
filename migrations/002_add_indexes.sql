@@ -17,7 +17,7 @@ ON `products` (`manufacturer_id`, `name`, `stock`, `min_stock`);
 -- 2. Busca por nome (prefixo) - covering para evitar lookup
 --    Query: filtro "name LIKE 'termo%'"
 CREATE INDEX `idx_products_name_prefix` 
-ON `products` (`name`(50), `manufacturer_id`, `stock`, `min_stock`, `image_url`);
+ON `products` (`name`(50), `manufacturer_id`, `stock`, `min_stock`);
 
 -- 3. Produtos com estoque baixo (relatório/dashboard)
 --    Query: stock <= min_stock
@@ -41,7 +41,7 @@ ON `products` (`manufacturer_id`);
 --      AND type = ?
 --      AND p.manufacturer_id = ? (via JOIN)
 CREATE INDEX `idx_movements_report_main` 
-ON `inventory_movements` (`created_at`, `product_id`, `type`, `quantity`, `notes`);
+ON `inventory_movements` (`created_at`, `product_id`, `type`, `quantity`);
 
 -- 6. Cálculo de estoque atual por produto (ORDER BY created_at)
 --    Query: function recalculateStock() em PHP + trigger
@@ -63,10 +63,9 @@ ON `inventory_movements` (`type`, `created_at`, `product_id`, `quantity`);
 -- MANUFACTURERS
 -- ------------------------------------------------------------
 
--- 9. Listagem com contagem de produtos (já coberto por idx_products_manufacturer_count)
---    Mas adicionar covering para name + logo_url
+-- 9. Listagem ordenada por nome
 CREATE INDEX `idx_manufacturers_list` 
-ON `manufacturers` (`name`, `logo_url`);
+ON `manufacturers` (`name`);
 
 -- ------------------------------------------------------------
 -- USUARIOS

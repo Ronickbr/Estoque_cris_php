@@ -12,7 +12,11 @@ if (!file_exists(__DIR__ . '/../log')) {
 $logFile = __DIR__ . '/../log/db_errors.log';
 
 // Tentativa de conexão com o banco de dados MySQL
-global $conn;
+global $conn, $dbConnectionError;
+$conn = null;
+$dbConnectionError = null;
+$isInstalled = file_exists(__DIR__ . '/installed.lock');
+
 try {
     $conn = new PDO("mysql:host=".DB_HOST.";dbname=".DB_NAME.";charset=utf8mb4", DB_USER, DB_PASS, [
         PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci",
@@ -20,7 +24,15 @@ try {
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC
     ]);
 } catch(PDOException $e) {
-    die("ERRO DE CONEXÃO: " . $e->getMessage());
+    $dbConnectionError = $e->getMessage();
+    if (!defined('ESTOQUE_SETUP_MODE')) {
+        if (php_sapi_name() !== 'cli' && !$isInstalled) {
+            // Definir BASE_PATH/url() abaixo se ainda não existir; adiamos o redirect para após os helpers
+            $needsSetupRedirect = true;
+        } else {
+            die("ERRO DE CONEXÃO: " . $e->getMessage());
+        }
+    }
 }
 
 // Definir o caminho base da aplicação dinamicamente
@@ -32,9 +44,9 @@ if (!defined('BASE_PATH')) {
         if (php_sapi_name() !== 'cli' && isset($_SERVER['SCRIPT_NAME'])) {
             $scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME']);
             // Se o script estiver rodando em uma subpasta como /estoque/...
-            if (preg_match('#^(.*?)/(?:pages|config|includes|assets|src|uploads|backups|login\.php|logout\.php|index\.php|criar_usuario\.php)#i', $scriptName, $m)) {
+            if (preg_match('#^(.*?)/(?:pages|config|includes|assets|src|uploads|backups|login\.php|logout\.php|index\.php|criar_usuario\.php|setup\.php)#i', $scriptName, $m)) {
                 $base = $m[1] === '' ? '/' : $m[1] . '/';
-            } elseif (preg_match('#^(/[^/]+)#', $scriptName, $m) && !in_array($m[1], ['/index.php', '/login.php', '/logout.php', '/criar_usuario.php', '/var', '/usr', '/etc', '/home', '/app'])) {
+            } elseif (preg_match('#^(/[^/]+)#', $scriptName, $m) && !in_array($m[1], ['/index.php', '/login.php', '/logout.php', '/criar_usuario.php', '/setup.php', '/var', '/usr', '/etc', '/home', '/app'])) {
                 $base = $m[1] . '/';
             }
         }
@@ -126,6 +138,21 @@ if (!function_exists('redirect')) {
             echo '<script>window.location.href = ' . json_encode($target) . ';</script>';
             exit;
         }
+    }
+}
+
+if (!empty($needsSetupRedirect)) {
+    redirect('/setup.php');
+}
+
+if (!defined('ESTOQUE_SETUP_MODE') && php_sapi_name() !== 'cli' && !$isInstalled && $conn instanceof PDO) {
+    try {
+        $tableCheck = $conn->query("SHOW TABLES LIKE 'usuarios'");
+        if (!$tableCheck || !$tableCheck->fetchColumn()) {
+            redirect('/setup.php');
+        }
+    } catch (PDOException $e) {
+        redirect('/setup.php');
     }
 }
 ?>

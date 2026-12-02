@@ -44,3 +44,6 @@ coverage/
 
 # Testing
 phpunit.xml.dist
+
+# Setup lock (local per installation)
+config/installed.lock
