@@ -22,6 +22,11 @@ if (empty($nome) || empty($fabricante_id) || !is_numeric($estoque) || !is_numeri
 try {
     // Inicia a transação
     $conn->beginTransaction();
+
+    // Evita cadastro duplicado (mesmo nome e fabricante)
+    if (findDuplicateProduct($conn, $nome, $fabricante_id)) {
+        throw new Exception('Já existe um produto cadastrado com este nome para o fabricante selecionado.');
+    }
     
     // Gera um UUID para o produto
     $bytes = random_bytes(16);

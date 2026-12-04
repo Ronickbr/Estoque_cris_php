@@ -157,5 +157,23 @@ function ensureProductActiveColumn(PDO $conn): void {
         // Ignora caso o banco seja somente leitura ou não suporte SHOW COLUMNS (ex: SQLite em testes)
     }
 }
+
+// Verificar se já existe produto com mesmo nome e fabricante (case-insensitive)
+function findDuplicateProduct(PDO $conn, string $name, string $manufacturerId, ?string $excludeId = null): ?array {
+    $normalizedName = trim($name);
+    $sql = "SELECT id, name FROM products WHERE LOWER(TRIM(name)) = LOWER(?) AND manufacturer_id = ?";
+    $params = [$normalizedName, $manufacturerId];
+
+    if ($excludeId !== null && $excludeId !== '') {
+        $sql .= " AND id <> ?";
+        $params[] = $excludeId;
+    }
+
+    $sql .= " LIMIT 1";
+    $stmt = $conn->prepare($sql);
+    $stmt->execute($params);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
 }
 ?>

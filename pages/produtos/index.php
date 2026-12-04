@@ -516,8 +516,9 @@ include __DIR__ . '/../../includes/header.php';
                             <button type="button" class="btn btn-danger btn-sm"
                                data-bs-toggle="modal" 
                                data-bs-target="#confirmDeleteModal" 
+                               data-action="<?= url('/pages/produtos/excluir.php'); ?>"
                                data-id="<?php echo $product['id']; ?>"
-                               data-name="<?php echo htmlspecialchars($product['name']); ?>">
+                               data-name="o produto &quot;<?php echo htmlspecialchars($product['name'], ENT_QUOTES, 'UTF-8'); ?>&quot;">
                                 <i class="bi bi-trash"></i>
                             </button>
                         </div>
@@ -673,31 +674,6 @@ include __DIR__ . '/../../includes/header.php';
 include __DIR__ . '/../../includes/footer.php'; 
 ?>
 
-<!-- Modal Confirmar Exclusão Produto -->
-<div class="modal fade" id="confirmDeleteModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <form id="confirmDeleteForm" action="<?= url('/pages/produtos/excluir.php'); ?>" method="post">
-                <?= function_exists('campoCsrf') ? campoCsrf() : ''; ?>
-                <input type="hidden" id="confirmDeleteId" name="id" value="">
-                <input type="hidden" id="confirmDeleteArquivo" name="arquivo" value="">
-                <div class="modal-header">
-                    <h5 class="modal-title"><i class="bi bi-exclamation-triangle-fill text-danger me-2"></i>Confirmar Exclusão</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body">
-                    <p>Tem certeza que deseja excluir <strong id="itemToDelete"></strong>?</p>
-                    <p class="text-muted small mb-0"><i class="bi bi-info-circle me-1"></i>Esta ação não poderá ser desfeita. O histórico de movimentações também será removido.</p>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-danger"><i class="bi bi-trash me-1"></i>Excluir</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     // Atualizar botão "Novo Produto" para abrir modal
@@ -738,17 +714,34 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // Modal de exclusão de produto via POST
-    const confirmDeleteModal = document.getElementById('confirmDeleteModal');
-    if (confirmDeleteModal) {
-        confirmDeleteModal.addEventListener('show.bs.modal', function(event) {
-            const button = event.relatedTarget;
-            const id = button.getAttribute('data-id');
-            const name = button.getAttribute('data-name');
-            document.getElementById('itemToDelete').textContent = `o produto "${name}"`;
-            document.getElementById('confirmDeleteId').value = id;
+    // Prevenir duplo envio nos modais de criação e edição de produto
+    document.querySelectorAll('#modalNovoProduto form, #modalEditarProduto form').forEach(form => {
+        const submitBtn = form.querySelector('button[type="submit"]');
+        const originalText = submitBtn ? submitBtn.innerHTML : '';
+
+        form.addEventListener('submit', function(e) {
+            if (form.dataset.submitting === 'true') {
+                e.preventDefault();
+                return;
+            }
+            form.dataset.submitting = 'true';
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Salvando...';
+            }
         });
-    }
+
+        const modalEl = form.closest('.modal');
+        if (modalEl) {
+            modalEl.addEventListener('show.bs.modal', function() {
+                form.dataset.submitting = 'false';
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = originalText;
+                }
+            });
+        }
+    });
 
     // Preview de imagem ao selecionar arquivo
     document.querySelectorAll('input[type="file"]').forEach(input => {

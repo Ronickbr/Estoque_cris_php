@@ -34,6 +34,11 @@ try {
         throw new Exception('Produto não encontrado.');
     }
 
+    // Evita duplicidade ao renomear ou trocar fabricante
+    if (findDuplicateProduct($conn, $name, $manufacturer_id, $id)) {
+        throw new Exception('Já existe outro produto cadastrado com este nome para o fabricante selecionado.');
+    }
+
     $image_url = $produto_atual['image_url'];
 
     // Processa upload da imagem se existir
@@ -72,9 +77,9 @@ try {
         }
     }
 
-    // Prepara a query de atualização
-    $sql = "UPDATE products SET name = ?, manufacturer_id = ?, stock = ?, min_stock = ?, is_active = ?, image_url = ?, updated_at = NOW() WHERE id = ?";
-    $params = [$name, $manufacturer_id, $stock, $min_stock, $is_active, $image_url, $id];
+    // Prepara a query de atualização (stock é atualizado via trigger ao registrar movimentação)
+    $sql = "UPDATE products SET name = ?, manufacturer_id = ?, min_stock = ?, is_active = ?, image_url = ?, updated_at = NOW() WHERE id = ?";
+    $params = [$name, $manufacturer_id, $min_stock, $is_active, $image_url, $id];
 
     // Executa a atualização
     $stmt = $conn->prepare($sql);

@@ -18,6 +18,9 @@ $id = limparEntrada($id);
 try {
     // Iniciar transação
     $conn->beginTransaction();
+
+    // Permitir que o trigger trg_movements_after_delete atualize products.stock durante a exclusão
+    $conn->exec("SET @allow_manual_stock_adjustment = 1");
     
     // Buscar imagem do produto para remover arquivo físico se existir
     $stmtImg = $conn->prepare("SELECT image_url FROM products WHERE id = ?");
@@ -38,6 +41,7 @@ try {
     
     if ($stmtProduto->rowCount() > 0) {
         $conn->commit();
+        $conn->exec("SET @allow_manual_stock_adjustment = 0");
         if ($imgUrl) {
             $relPath = preg_replace('#^(\.\./|/)+#', '', $imgUrl);
             $diskPath = dirname(__DIR__, 2) . '/' . $relPath;
@@ -48,12 +52,17 @@ try {
         $_SESSION['mensagem'] = mensagem('success', 'Produto excluído com sucesso.');
     } else {
         $conn->rollBack();
+        $conn->exec("SET @allow_manual_stock_adjustment = 0");
         $_SESSION['mensagem'] = mensagem('danger', 'Não foi possível excluir o produto.');
     }
 
 } catch(PDOException $e) {
     if ($conn->inTransaction()) {
         $conn->rollBack();
+    }
+    try {
+        $conn->exec("SET @allow_manual_stock_adjustment = 0");
+    } catch (PDOException $ignored) {
     }
     $_SESSION['mensagem'] = mensagem('danger', 'Erro ao excluir produto: ' . $e->getMessage());
 }
