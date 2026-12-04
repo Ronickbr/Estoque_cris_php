@@ -9,6 +9,7 @@ class DashboardService
 {
     private $conn;
     private $hasMovementReason = null;
+    private $hasProductActive = null;
 
     public function __construct(PDO $conn)
     {
@@ -49,6 +50,34 @@ class DashboardService
             return $this->hasMovementReason = true;
         } catch (PDOException $e) {
             return $this->hasMovementReason = false;
+        }
+    }
+
+    /**
+     * Verifica se a coluna is_active existe na tabela products (compatível com MySQL e SQLite em testes).
+     */
+    private function hasProductActiveColumn(): bool
+    {
+        if ($this->hasProductActive !== null) {
+            return $this->hasProductActive;
+        }
+
+        try {
+            $driver = $this->conn->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver === 'sqlite') {
+                $cols = $this->conn->query("PRAGMA table_info(products)")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($cols as $col) {
+                    if (($col['name'] ?? '') === 'is_active') {
+                        return $this->hasProductActive = true;
+                    }
+                }
+                return $this->hasProductActive = false;
+            }
+
+            $stmt = $this->conn->query("SHOW COLUMNS FROM products LIKE 'is_active'");
+            return $this->hasProductActive = (bool)($stmt && $stmt->fetch(PDO::FETCH_ASSOC));
+        } catch (PDOException $e) {
+            return $this->hasProductActive = false;
         }
     }
 
@@ -239,11 +268,13 @@ class DashboardService
      */
     public function getEstoqueBaixo($filtroFabricante = null)
     {
+        $activeCondition = $this->hasProductActiveColumn() ? "AND COALESCE(p.is_active, 1) = 1" : "";
         $sql = "
             SELECT p.id, p.name, p.stock, p.min_stock, m.id as manufacturer_id, m.name as manufacturer, m.logo_url
             FROM products p 
             LEFT JOIN manufacturers m ON p.manufacturer_id = m.id 
             WHERE p.stock <= COALESCE(p.min_stock, 5)
+            {$activeCondition}
             ORDER BY (p.stock = 0) DESC, p.stock ASC, m.name ASC, p.name ASC
         ";
         

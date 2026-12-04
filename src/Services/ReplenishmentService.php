@@ -23,6 +23,7 @@ class ReplenishmentService
     ];
 
     private $conn;
+    private $hasProductActive = null;
 
     public function __construct(PDO $conn)
     {
@@ -257,8 +258,34 @@ class ReplenishmentService
         ");
     }
 
+    private function hasProductActiveColumn(): bool
+    {
+        if ($this->hasProductActive !== null) {
+            return $this->hasProductActive;
+        }
+
+        try {
+            $driver = $this->conn->getAttribute(PDO::ATTR_DRIVER_NAME);
+            if ($driver === 'sqlite') {
+                $cols = $this->conn->query("PRAGMA table_info(products)")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($cols as $col) {
+                    if (($col['name'] ?? '') === 'is_active') {
+                        return $this->hasProductActive = true;
+                    }
+                }
+                return $this->hasProductActive = false;
+            }
+
+            $stmt = $this->conn->query("SHOW COLUMNS FROM products LIKE 'is_active'");
+            return $this->hasProductActive = (bool)($stmt && $stmt->fetch(PDO::FETCH_ASSOC));
+        } catch (PDOException $e) {
+            return $this->hasProductActive = false;
+        }
+    }
+
     private function fetchProducts(): array
     {
+        $activeWhere = $this->hasProductActiveColumn() ? "WHERE COALESCE(p.is_active, 1) = 1" : "";
         try {
             $stmt = $this->conn->query("
                 SELECT p.id, p.name, p.stock, COALESCE(p.min_stock, 5) AS min_stock,
@@ -266,6 +293,7 @@ class ReplenishmentService
                        m.lead_time_days AS manufacturer_lead_time_days
                 FROM products p
                 LEFT JOIN manufacturers m ON p.manufacturer_id = m.id
+                {$activeWhere}
                 ORDER BY p.name ASC
             ");
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -276,6 +304,7 @@ class ReplenishmentService
                        NULL AS manufacturer_lead_time_days
                 FROM products p
                 LEFT JOIN manufacturers m ON p.manufacturer_id = m.id
+                {$activeWhere}
                 ORDER BY p.name ASC
             ");
             return $stmt->fetchAll(PDO::FETCH_ASSOC);
