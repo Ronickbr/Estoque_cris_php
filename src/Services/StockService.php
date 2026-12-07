@@ -7,7 +7,7 @@ use Exception;
 
 class StockService
 {
-    public const ALLOWED_REASONS = ['venda', 'perda', 'ajuste', 'transferencia', 'compra', 'outro'];
+    public const ALLOWED_REASONS = ['venda', 'perda', 'ajuste', 'transferencia', 'compra', 'devolucao', 'bonificacao', 'outro'];
 
     private $conn;
 
@@ -53,23 +53,25 @@ class StockService
         ");
 
         $reconciledCount = 0;
-        foreach ($discrepancies as $item) {
-            $diff = (int)$item['stock_coluna'] - (int)$item['stock_movimentacoes'];
-            if ($diff === 0) continue;
+        $this->withManualStockAdjustment(function () use ($discrepancies, $stmtInsert, $usuarioId, &$reconciledCount) {
+            foreach ($discrepancies as $item) {
+                $diff = (int)$item['stock_coluna'] - (int)$item['stock_movimentacoes'];
+                if ($diff === 0) continue;
 
-            $type = $diff > 0 ? 'entrada' : 'saida';
-            $qty = abs($diff);
-            $note = 'Ajuste de inventário (Reconciliação automática)';
+                $type = $diff > 0 ? 'entrada' : 'saida';
+                $qty = abs($diff);
+                $note = 'Ajuste de inventário (Reconciliação automática)';
 
-            $stmtInsert->execute([
-                $item['id'],
-                $type,
-                $qty,
-                $note,
-                $usuarioId
-            ]);
-            $reconciledCount++;
-        }
+                $stmtInsert->execute([
+                    $item['id'],
+                    $type,
+                    $qty,
+                    $note,
+                    $usuarioId
+                ]);
+                $reconciledCount++;
+            }
+        });
 
         return $reconciledCount;
     }
@@ -137,30 +139,46 @@ class StockService
             $currentStocks[$pId] = $finalStock;
         }
 
-        // Inserir movimentações
-        $insertedIds = [];
-        foreach ($movements as $m) {
-            $reason = isset($m['movement_reason']) && $m['movement_reason'] !== '' ? $m['movement_reason'] : null;
-            $movementId = !empty($m['id']) ? (string)$m['id'] : self::generateUuid();
-            $stmtInsert->execute([
-                $movementId,
-                $m['product_id'],
-                $m['type'],
-                $reason,
-                (int)$m['quantity'],
-                !empty($m['notes']) ? $m['notes'] : null,
-                $m['created_at'],
-                $usuarioId
-            ]);
-            $insertedIds[] = $movementId;
-        }
+        $this->withManualStockAdjustment(function () use ($movements, $stmtInsert, $stmtUpdate, $currentStocks, $usuarioId) {
+            // Inserir movimentações
+            foreach ($movements as $m) {
+                $reason = isset($m['movement_reason']) && $m['movement_reason'] !== '' ? $m['movement_reason'] : null;
+                $movementId = !empty($m['id']) ? (string)$m['id'] : self::generateUuid();
+                $stmtInsert->execute([
+                    $movementId,
+                    $m['product_id'],
+                    $m['type'],
+                    $reason,
+                    (int)$m['quantity'],
+                    !empty($m['notes']) ? $m['notes'] : null,
+                    $m['created_at'],
+                    $usuarioId
+                ]);
+            }
 
-        // Atualizar estoque dos produtos
-        foreach ($currentStocks as $pId => $finalStock) {
-            $stmtUpdate->execute([$finalStock, $pId]);
-        }
+            // Atualizar estoque dos produtos
+            foreach ($currentStocks as $pId => $finalStock) {
+                $stmtUpdate->execute([$finalStock, $pId]);
+            }
+        });
 
         return count($movements);
+    }
+
+    /**
+     * Executa uma operação permitindo que triggers/rotinas atualizem products.stock na sessão atual.
+     */
+    private function withManualStockAdjustment(callable $callback): void
+    {
+        $this->conn->exec("SET @allow_manual_stock_adjustment = 1");
+        try {
+            $callback();
+        } finally {
+            try {
+                $this->conn->exec("SET @allow_manual_stock_adjustment = 0");
+            } catch (Exception $ignored) {
+            }
+        }
     }
 
     public static function generateUuid(): string

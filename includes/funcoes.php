@@ -158,6 +158,26 @@ function ensureProductActiveColumn(PDO $conn): void {
     }
 }
 
+/**
+ * Garante que o ENUM movement_reason em inventory_movements inclua devolucao e bonificacao.
+ */
+function ensureMovementReasonsEnum(PDO $conn): void {
+    static $checked = false;
+    if ($checked) {
+        return;
+    }
+    $checked = true;
+    try {
+        $col = $conn->query("SHOW COLUMNS FROM inventory_movements LIKE 'movement_reason'")->fetch(PDO::FETCH_ASSOC);
+        $colType = $col['Type'] ?? '';
+        if ($colType !== '' && (strpos($colType, "'devolucao'") === false || strpos($colType, "'bonificacao'") === false)) {
+            $conn->exec("ALTER TABLE inventory_movements MODIFY COLUMN movement_reason ENUM('venda', 'perda', 'ajuste', 'transferencia', 'compra', 'devolucao', 'bonificacao', 'outro') NULL DEFAULT NULL");
+        }
+    } catch (Throwable $e) {
+        // Ignora caso o banco seja somente leitura ou não suporte SHOW COLUMNS (ex: SQLite em testes)
+    }
+}
+
 // Verificar se já existe produto com mesmo nome e fabricante (case-insensitive)
 function findDuplicateProduct(PDO $conn, string $name, string $manufacturerId, ?string $excludeId = null): ?array {
     $normalizedName = trim($name);

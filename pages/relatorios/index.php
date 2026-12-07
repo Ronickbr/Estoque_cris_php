@@ -46,7 +46,11 @@ try {
     
     $stmtProducts = $conn->query($sql);
     $products = $stmtProducts->fetchAll(PDO::FETCH_ASSOC);
+
+    $stmtModalProducts = $conn->query("SELECT id, name, manufacturer_id, stock as current_stock, is_active FROM products ORDER BY name ASC");
+    $modalProducts = $stmtModalProducts->fetchAll(PDO::FETCH_ASSOC);
 } catch(PDOException $e) {
+    $modalProducts = $products ?? [];
     $_SESSION['mensagem'] = mensagem('danger', 'Erro ao buscar produtos: ' . $e->getMessage());
 }
 
@@ -94,11 +98,17 @@ try {
     $stmt->execute($params);
     $movements = $stmt->fetchAll(PDO::FETCH_ASSOC);
     
-    // Calcular totais
+    // Calcular totais (excluindo ajustes de inventário / contagem direta)
     $totalEntradas = 0;
     $totalSaidas = 0;
     
     foreach ($movements as $mov) {
+        $isInventoryAdjustment = ($mov['movement_reason'] ?? '') === 'ajuste'
+            || strpos((string)($mov['notes'] ?? ''), 'Ajuste de inventário') === 0
+            || ($mov['notes'] ?? '') === 'Atualização de estoque';
+        if ($isInventoryAdjustment) {
+            continue;
+        }
         if ($mov['type'] == 'entrada') {
             $totalEntradas += $mov['quantity'];
         } else {
@@ -384,82 +394,136 @@ include __DIR__ . '/../../includes/header.php';
         </div>
     </div>
 
-    <!-- Modal de Nova Movimentação -->
+    <!-- Modal de Nova Movimentação (Master-Detail) -->
     <div class="modal fade" id="modalMovimentacao" tabindex="-1" aria-labelledby="modalMovimentacaoLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title" id="modalMovimentacaoLabel">Nova Movimentação de Estoque</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="modal-title" id="modalMovimentacaoLabel">
+                        <i class="bi bi-arrow-left-right me-2 text-primary"></i>Nova Movimentação de Estoque
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
                 </div>
-                <form id="formMovimentacao" action="<?= url('/pages/relatorios/salvar_movimentacao.php'); ?>" method="POST">
+                <form id="formMovimentacao" action="<?= url('/pages/relatorios/salvar_movimentacao.php'); ?>" method="POST" novalidate>
                     <?= function_exists('campoCsrf') ? campoCsrf() : ''; ?>
                     <div class="modal-body">
-                        <div id="linhasMovimentacao">
-                            <!-- Template para linha de movimentação -->
-                            <div class="row mb-3 linha-movimentacao">
-                                <div class="col-12 col-md-3">
-                                    <label class="form-label">Fabricante</label>
-                                    <select name="manufacturers[]" class="form-select manufacturer-select">
-                                        <option value="">Selecione...</option>
-                                        <?php foreach ($manufacturers as $m): ?>
-                                        <option value="<?php echo $m['id']; ?>"><?php echo htmlspecialchars($m['name']); ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
+                        <!-- Bloco A: Dados Gerais da Movimentação (Cabeçalho Único) -->
+                        <div class="card border bg-light-subtle mb-3">
+                            <div class="card-body p-3">
+                                <div class="small fw-semibold text-uppercase text-muted mb-2">
+                                    <i class="bi bi-card-checklist me-1"></i>Dados Gerais da Movimentação
                                 </div>
-                                <div class="col-12 col-md-3">
-                                    <label class="form-label">Produto</label>
-                                    <select name="products[]" class="form-select product-select" required disabled>
-                                        <option value="">Selecione o fabricante...</option>
-                                    </select>
-                                </div>
-                                <div class="col-12 col-md-2">
-                                    <label class="form-label">Tipo</label>
-                                    <select name="types[]" class="form-select" required>
-                                        <option value="">Selecione...</option>
-                                        <option value="entrada">Entrada</option>
-                                        <option value="saida" selected>Saída</option>
-                                    </select>
-                                </div>
-                                <div class="col-12 col-md-2">
-                                    <label class="form-label">Quantidade</label>
-                                    <input type="number" name="quantities[]" class="form-control" min="1" required>
-                                </div>
-                                <div class="col-12 col-md-2 d-flex align-items-end">
-                                    <button type="button" class="btn btn-danger btn-remover-linha" style="display: none;">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
-                                </div>
-                                <div class="col-12 col-md-3 mt-2">
-                                    <label class="form-label">Data da Movimentação (opcional)</label>
-                                    <input type="date" name="movement_dates[]" class="form-control" value="<?php echo date('Y-m-d'); ?>">
-                                </div>
-                                <div class="col-12 col-md-4 mt-2">
-                                    <label class="form-label">Motivo / Categoria</label>
-                                    <select name="movement_reasons[]" class="form-select movement-reason-select" required>
-                                        <option value="venda" selected>Venda</option>
-                                        <option value="perda">Perda / Avaria</option>
-                                        <option value="ajuste">Ajuste de Inventário</option>
-                                        <option value="transferencia">Transferência</option>
-                                        <option value="compra">Compra / Reposição</option>
-                                    </select>
-                                </div>
-                                <div class="col-12 col-md-5 mt-2">
-                                    <label class="form-label">Observações</label>
-                                    <input type="text" name="notes[]" class="form-control">
+                                <div class="row g-3">
+                                    <div class="col-12 col-md-6">
+                                        <label for="batchManufacturer" class="form-label mb-1">Fabricante <span class="text-danger">*</span></label>
+                                        <select name="manufacturer_id" id="batchManufacturer" class="form-select" required>
+                                            <option value="">Selecione o fabricante...</option>
+                                            <?php foreach ($manufacturers as $m): ?>
+                                            <option value="<?php echo htmlspecialchars($m['id']); ?>"><?php echo htmlspecialchars($m['name']); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-6 col-md-3">
+                                        <label for="batchDate" class="form-label mb-1">Data <span class="text-danger">*</span></label>
+                                        <input type="date" name="movement_date" id="batchDate" class="form-control" value="<?php echo date('Y-m-d'); ?>" max="<?php echo date('Y-m-d'); ?>" required>
+                                    </div>
+                                    <div class="col-6 col-md-3">
+                                        <label for="batchType" class="form-label mb-1">Tipo <span class="text-danger">*</span></label>
+                                        <select name="type" id="batchType" class="form-select" required>
+                                            <option value="entrada" selected>Entrada</option>
+                                            <option value="saida">Saída</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-md-5">
+                                        <label for="batchReason" class="form-label mb-1">Motivo / Categoria <span class="text-danger">*</span></label>
+                                        <select name="movement_reason" id="batchReason" class="form-select" required>
+                                            <option value="compra" selected>Compra / Reposição</option>
+                                            <option value="ajuste">Ajuste de Inventário</option>
+                                            <option value="devolucao">Devolução</option>
+                                            <option value="bonificacao">Bonificação</option>
+                                            <option value="venda">Venda</option>
+                                            <option value="perda">Perda / Avaria</option>
+                                            <option value="transferencia">Transferência</option>
+                                            <option value="outro">Outro</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-md-7">
+                                        <label for="batchNotes" class="form-label mb-1">Observações / Nº Nota Fiscal</label>
+                                        <input type="text" name="notes" id="batchNotes" class="form-control" placeholder="Ex: NF 45437" maxlength="255">
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                        
-                        <div class="text-center mt-3">
-                            <button type="button" class="btn btn-secondary" id="btnAdicionarLinha">
-                                <i class="bi bi-plus-circle"></i> Adicionar Produto
+
+                        <!-- Bloco B: Produtos da Movimentação (Lista Dinâmica de Itens) -->
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <div class="small fw-semibold text-uppercase text-muted">
+                                <i class="bi bi-box-seam me-1"></i>Produtos da Movimentação
+                            </div>
+                            <small class="text-muted" id="batchManufacturerHint">Selecione um fabricante acima para listar os produtos</small>
+                        </div>
+
+                        <div class="row g-2 px-1 mb-1 d-none d-md-flex small fw-semibold text-muted">
+                            <div class="col-md-8">Produto</div>
+                            <div class="col-md-3">Quantidade</div>
+                            <div class="col-md-1 text-end">Ação</div>
+                        </div>
+
+                        <div id="linhasMovimentacao" class="d-flex flex-column gap-2">
+                            <div class="row g-2 align-items-start linha-movimentacao">
+                                <div class="col-12 col-md-8">
+                                    <div class="product-combobox position-relative">
+                                        <input type="hidden" name="products[]" class="product-id-input">
+                                        <div class="input-group">
+                                            <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                                            <input type="text" class="form-control product-search-input" placeholder="Selecione um fabricante primeiro..." autocomplete="off" disabled>
+                                            <button type="button" class="btn btn-outline-secondary btn-clear-product d-none" title="Limpar produto" tabindex="-1">
+                                                <i class="bi bi-x-lg"></i>
+                                            </button>
+                                        </div>
+                                        <div class="product-combobox-menu list-group shadow-sm d-none"></div>
+                                    </div>
+                                    <div class="invalid-feedback d-block small product-error-msg d-none"></div>
+                                </div>
+                                <div class="col-9 col-md-3">
+                                    <input type="number" name="quantities[]" class="form-control quantity-input" min="1" step="1" placeholder="Qtd" required disabled>
+                                    <div class="invalid-feedback small quantity-error-msg">Informe uma quantidade válida.</div>
+                                </div>
+                                <div class="col-3 col-md-1 d-flex justify-content-end">
+                                    <button type="button" class="btn btn-outline-danger btn-remover-linha" title="Remover item" disabled>
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="btnAdicionarLinha">
+                                <i class="bi bi-plus-lg me-1"></i>Adicionar Produto
                             </button>
+                            <small class="text-muted">Dica: pressione <kbd>Enter</kbd> na quantidade para adicionar a próxima linha.</small>
                         </div>
                     </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
-                        <button type="submit" class="btn btn-primary">Salvar Movimentações</button>
+
+                    <!-- Bloco C: Rodapé e Resumo -->
+                    <div class="modal-footer d-flex flex-wrap justify-content-between align-items-center gap-2 bg-light-subtle">
+                        <div class="d-flex align-items-center flex-wrap gap-3 small">
+                            <span>
+                                <i class="bi bi-upc-scan me-1 text-primary"></i>Total de Produtos (SKUs):
+                                <strong id="summarySkuCount">0</strong>
+                            </span>
+                            <span class="text-muted d-none d-sm-inline">|</span>
+                            <span>
+                                <i class="bi bi-boxes me-1 text-primary"></i>Quantidade Total de Unidades:
+                                <strong id="summaryTotalUnits">0</strong>
+                            </span>
+                        </div>
+                        <div class="d-flex gap-2 ms-auto">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                            <button type="submit" class="btn btn-primary" id="btnSalvarMovimentacao">
+                                <i class="bi bi-check2-circle me-1"></i>Salvar Movimentação
+                            </button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -605,6 +669,8 @@ include __DIR__ . '/../../includes/header.php';
                             'ajuste' => ['label' => 'Ajuste', 'class' => 'movement-reason-ajuste'],
                             'transferencia' => ['label' => 'Transferência', 'class' => 'movement-reason-transferencia'],
                             'compra' => ['label' => 'Compra', 'class' => 'movement-reason-compra'],
+                            'devolucao' => ['label' => 'Devolução', 'class' => 'movement-reason-devolucao'],
+                            'bonificacao' => ['label' => 'Bonificação', 'class' => 'movement-reason-bonificacao'],
                             'outro' => ['label' => 'Outro', 'class' => 'movement-reason-legado'],
                         ];
                         foreach ($movements as $mov):
@@ -674,115 +740,472 @@ document.addEventListener('DOMContentLoaded', function() {
         window.location.href = url;
     });
 
-    // Adicionar nova linha de movimentação
-    document.getElementById('btnAdicionarLinha').addEventListener('click', function() {
-        const template = document.querySelector('.linha-movimentacao').cloneNode(true);
-        template.querySelectorAll('input, select').forEach(input => {
-            if (input.type !== 'date') {
-                if (input.name === 'types[]') {
-                    input.value = 'saida'; // Define saída como padrão
-                } else if (input.name === 'movement_reasons[]') {
-                    input.value = 'venda'; // Define venda como padrão para saída
-                } else {
-                    input.value = '';
-                }
-            } else {
-                input.value = '<?php echo date('Y-m-d'); ?>';
-            }
-        });
-        template.querySelector('.btn-remover-linha').style.display = 'block';
-        document.getElementById('linhasMovimentacao').appendChild(template);
-    });
+    // =========================================================================
+    // Modal Master-Detail: Nova Movimentação de Estoque
+    // =========================================================================
+    const allProducts = <?php echo json_encode($modalProducts); ?>;
+    const formMov = document.getElementById('formMovimentacao');
+    const batchManufacturer = document.getElementById('batchManufacturer');
+    const batchType = document.getElementById('batchType');
+    const batchReason = document.getElementById('batchReason');
+    const batchHint = document.getElementById('batchManufacturerHint');
+    const linhasContainer = document.getElementById('linhasMovimentacao');
+    const btnAddRow = document.getElementById('btnAdicionarLinha');
+    const summarySkuCount = document.getElementById('summarySkuCount');
+    const summaryTotalUnits = document.getElementById('summaryTotalUnits');
 
-    // Remover linha de movimentação
-    document.getElementById('linhasMovimentacao').addEventListener('click', function(e) {
-        if (e.target.classList.contains('btn-remover-linha') || e.target.closest('.btn-remover-linha')) {
-            const linha = e.target.closest('.linha-movimentacao');
-            if (document.querySelectorAll('.linha-movimentacao').length > 1) {
-                linha.remove();
-            }
-        }
-    });
+    let previousManufacturerId = batchManufacturer.value;
 
-    // Array com todos os produtos
-    const allProducts = <?php echo json_encode($products); ?>;
-
-    // Substituir a função filterProducts existente por:
-    function filterProducts(manufacturerId, productSelect) {
-        const filteredProducts = manufacturerId 
-            ? allProducts.filter(p => p.manufacturer_id === manufacturerId)
-            : [];
-        
-        productSelect.innerHTML = '<option value="">Selecione um produto...</option>';
-        
-        filteredProducts.forEach(p => {
-            const option = document.createElement('option');
-            const stock = parseInt(p.current_stock) || 0;
-            const inactiveTag = (parseInt(p.is_active ?? 1, 10) === 0) ? ' [Inativo]' : '';
-            
-            option.value = p.id;
-            option.textContent = `${p.name.padEnd(30)} [${stock}]${inactiveTag}`;
-            option.dataset.stock = stock;
-            
-            if (stock === 0) {
-                option.classList.add('stock-zero');
-                option.style.color = '#dc3545';
-            }
-            
-            productSelect.appendChild(option);
-        });
-        
-        productSelect.disabled = !manufacturerId;
+    function normalizeText(str) {
+        return String(str || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase();
     }
 
-    // Adicionar listener para quando um produto é selecionado
-    document.addEventListener('change', function(e) {
-        if (e.target.classList.contains('product-select')) {
-            const selectedOption = e.target.options[e.target.selectedIndex];
-            const stock = parseInt(selectedOption.dataset.stock) || 0;
-            const typeSelect = e.target.closest('.linha-movimentacao').querySelector('select[name="types[]"]');
-            const quantityInput = e.target.closest('.linha-movimentacao').querySelector('input[name="quantities[]"]');
-            
-            if (typeSelect.value === 'saida') {
-                quantityInput.max = stock;
-                quantityInput.placeholder = `Máximo: ${stock}`;
-            } else {
-                quantityInput.removeAttribute('max');
-                quantityInput.placeholder = 'Quantidade';
+    function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    function getRows() {
+        return Array.from(linhasContainer.querySelectorAll('.linha-movimentacao'));
+    }
+
+    function getSelectedProductIds(excludeRow = null) {
+        const ids = new Set();
+        getRows().forEach(row => {
+            if (row === excludeRow) return;
+            const id = row.querySelector('.product-id-input').value;
+            if (id) ids.add(String(id));
+        });
+        return ids;
+    }
+
+    function getFilteredProductsForBatch() {
+        const mId = batchManufacturer.value;
+        if (!mId) return [];
+        return allProducts.filter(p => String(p.manufacturer_id) === String(mId));
+    }
+
+    function updateRemoveButtons() {
+        const rows = getRows();
+        const disableRemove = rows.length <= 1;
+        rows.forEach(row => {
+            const btn = row.querySelector('.btn-remover-linha');
+            btn.disabled = disableRemove;
+        });
+    }
+
+    function updateSummary() {
+        const rows = getRows();
+        let skuCount = 0;
+        let totalUnits = 0;
+
+        rows.forEach(row => {
+            const productId = row.querySelector('.product-id-input').value;
+            const qtyVal = parseInt(row.querySelector('.quantity-input').value, 10);
+            if (productId) {
+                skuCount += 1;
+            }
+            if (!isNaN(qtyVal) && qtyVal > 0) {
+                totalUnits += qtyVal;
+            }
+        });
+
+        summarySkuCount.textContent = skuCount;
+        summaryTotalUnits.textContent = totalUnits;
+    }
+
+    function validateRowQuantity(row) {
+        const qtyInput = row.querySelector('.quantity-input');
+        const qtyError = row.querySelector('.quantity-error-msg');
+        const productIdInput = row.querySelector('.product-id-input');
+        const stock = parseInt(productIdInput.dataset.stock || '0', 10);
+        const isSaida = batchType.value === 'saida';
+
+        qtyInput.classList.remove('is-invalid');
+        if (isSaida && productIdInput.value) {
+            qtyInput.max = stock;
+            qtyInput.placeholder = `Máx: ${stock}`;
+        } else {
+            qtyInput.removeAttribute('max');
+            qtyInput.placeholder = 'Qtd';
+        }
+
+        if (!qtyInput.value) return true;
+
+        const val = Number(qtyInput.value);
+        if (!Number.isInteger(val) || val < 1) {
+            qtyInput.classList.add('is-invalid');
+            qtyError.textContent = 'Informe um número inteiro >= 1.';
+            return false;
+        }
+        if (isSaida && productIdInput.value && val > stock) {
+            qtyInput.classList.add('is-invalid');
+            qtyError.textContent = `Estoque insuficiente (disponível: ${stock}).`;
+            return false;
+        }
+        return true;
+    }
+
+    function clearRowProduct(row, keepSearchText = false) {
+        const idInput = row.querySelector('.product-id-input');
+        const searchInput = row.querySelector('.product-search-input');
+        const clearBtn = row.querySelector('.btn-clear-product');
+        const qtyInput = row.querySelector('.quantity-input');
+        const errMsg = row.querySelector('.product-error-msg');
+
+        idInput.value = '';
+        delete idInput.dataset.stock;
+        if (!keepSearchText) {
+            searchInput.value = '';
+        }
+        clearBtn.classList.add('d-none');
+        qtyInput.disabled = true;
+        qtyInput.value = '';
+        qtyInput.classList.remove('is-invalid');
+        qtyInput.removeAttribute('max');
+        qtyInput.placeholder = 'Qtd';
+        searchInput.classList.remove('is-invalid');
+        errMsg.classList.add('d-none');
+        updateSummary();
+    }
+
+    function selectProductInRow(row, product) {
+        const idInput = row.querySelector('.product-id-input');
+        const searchInput = row.querySelector('.product-search-input');
+        const clearBtn = row.querySelector('.btn-clear-product');
+        const qtyInput = row.querySelector('.quantity-input');
+        const menu = row.querySelector('.product-combobox-menu');
+        const errMsg = row.querySelector('.product-error-msg');
+
+        const stock = parseInt(product.current_stock, 10) || 0;
+        const inactiveTag = (parseInt(product.is_active ?? 1, 10) === 0) ? ' [Inativo]' : '';
+
+        idInput.value = product.id;
+        idInput.dataset.stock = stock;
+        searchInput.value = `${product.name} [${stock}]${inactiveTag}`;
+        searchInput.classList.remove('is-invalid');
+        errMsg.classList.add('d-none');
+        clearBtn.classList.remove('d-none');
+
+        qtyInput.disabled = false;
+        validateRowQuantity(row);
+        menu.classList.add('d-none');
+        updateSummary();
+        qtyInput.focus();
+        qtyInput.select();
+    }
+
+    function renderComboboxMenu(row, query = '') {
+        const menu = row.querySelector('.product-combobox-menu');
+        const products = getFilteredProductsForBatch();
+        const selectedElsewhere = getSelectedProductIds(row);
+        const normQuery = normalizeText(query.trim());
+
+        const matches = normQuery
+            ? products.filter(p => normalizeText(p.name).includes(normQuery))
+            : products;
+
+        menu.innerHTML = '';
+
+        if (!batchManufacturer.value) {
+            menu.classList.add('d-none');
+            return;
+        }
+
+        if (matches.length === 0) {
+            const emptyItem = document.createElement('div');
+            emptyItem.className = 'list-group-item disabled text-muted';
+            emptyItem.textContent = 'Nenhum produto encontrado para este fabricante.';
+            menu.appendChild(emptyItem);
+            menu.classList.remove('d-none');
+            return;
+        }
+
+        let firstEnabledMarked = false;
+        matches.forEach(p => {
+            const stock = parseInt(p.current_stock, 10) || 0;
+            const isInactive = parseInt(p.is_active ?? 1, 10) === 0;
+            const isDuplicate = selectedElsewhere.has(String(p.id));
+
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center';
+            if (isDuplicate) {
+                item.classList.add('disabled');
+                item.disabled = true;
+            } else if (!firstEnabledMarked) {
+                item.classList.add('active');
+                firstEnabledMarked = true;
+            }
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = stock === 0 ? 'text-danger fw-medium' : '';
+            labelSpan.innerHTML = `${escapeHtml(p.name)} <strong>[${stock}]</strong>` +
+                (isInactive ? ' <span class="badge bg-secondary-subtle text-secondary ms-1">Inativo</span>' : '');
+
+            item.appendChild(labelSpan);
+
+            if (isDuplicate) {
+                const dupBadge = document.createElement('span');
+                dupBadge.className = 'badge bg-light text-muted border';
+                dupBadge.textContent = 'Já adicionado';
+                item.appendChild(dupBadge);
+            }
+
+            item.addEventListener('mousedown', function(e) {
+                // mousedown dispara antes do blur do input
+                e.preventDefault();
+                if (!isDuplicate) {
+                    selectProductInRow(row, p);
+                }
+            });
+
+            menu.appendChild(item);
+        });
+
+        menu.classList.remove('d-none');
+    }
+
+    function closeAllComboboxMenus(exceptRow = null) {
+        getRows().forEach(row => {
+            if (row !== exceptRow) {
+                row.querySelector('.product-combobox-menu').classList.add('d-none');
+            }
+        });
+    }
+
+    function syncRowAvailability(row) {
+        const hasManufacturer = Boolean(batchManufacturer.value);
+        const searchInput = row.querySelector('.product-search-input');
+        searchInput.disabled = !hasManufacturer;
+        searchInput.placeholder = hasManufacturer
+            ? 'Digite para buscar o produto...'
+            : 'Selecione um fabricante primeiro...';
+    }
+
+    function createEmptyRow() {
+        const firstRow = linhasContainer.querySelector('.linha-movimentacao');
+        const newRow = firstRow.cloneNode(true);
+        clearRowProduct(newRow, false);
+        syncRowAvailability(newRow);
+        return newRow;
+    }
+
+    function addNewRowAndFocus() {
+        if (!batchManufacturer.value) {
+            batchManufacturer.focus();
+            batchManufacturer.reportValidity();
+            return;
+        }
+        const newRow = createEmptyRow();
+        linhasContainer.appendChild(newRow);
+        updateRemoveButtons();
+        updateSummary();
+        const searchInput = newRow.querySelector('.product-search-input');
+        searchInput.focus();
+        renderComboboxMenu(newRow, '');
+    }
+
+    function hasAnyItemData() {
+        const rows = getRows();
+        if (rows.length > 1) return true;
+        return rows.some(row => {
+            const pId = row.querySelector('.product-id-input').value;
+            const qty = row.querySelector('.quantity-input').value;
+            return Boolean(pId || qty);
+        });
+    }
+
+    function resetItemsForManufacturer() {
+        const rows = getRows();
+        rows.slice(1).forEach(r => r.remove());
+        const firstRow = getRows()[0];
+        clearRowProduct(firstRow, false);
+        syncRowAvailability(firstRow);
+        updateRemoveButtons();
+        updateSummary();
+
+        if (batchManufacturer.value) {
+            const count = getFilteredProductsForBatch().length;
+            batchHint.textContent = `${count} produto(s) disponível(is) para este fabricante`;
+            firstRow.querySelector('.product-search-input').focus();
+        } else {
+            batchHint.textContent = 'Selecione um fabricante acima para listar os produtos';
+        }
+    }
+
+    // Evento: Troca de Fabricante (Bloco A)
+    batchManufacturer.addEventListener('change', function() {
+        const nextVal = this.value;
+        if (nextVal !== previousManufacturerId && hasAnyItemData()) {
+            const confirmed = confirm('Alterar o fabricante irá limpar os produtos já adicionados na lista. Deseja continuar?');
+            if (!confirmed) {
+                this.value = previousManufacturerId;
+                return;
+            }
+        }
+        previousManufacturerId = nextVal;
+        resetItemsForManufacturer();
+    });
+
+    // Evento: Troca de Tipo (Entrada/Saída)
+    batchType.addEventListener('change', function() {
+        if (this.value === 'entrada') {
+            batchReason.value = 'compra';
+        } else if (this.value === 'saida') {
+            batchReason.value = 'venda';
+        }
+        getRows().forEach(validateRowQuantity);
+    });
+
+    // Evento: Botão "+ Adicionar Produto"
+    btnAddRow.addEventListener('click', addNewRowAndFocus);
+
+    // Delegação de eventos nas linhas
+    linhasContainer.addEventListener('click', function(e) {
+        const removeBtn = e.target.closest('.btn-remover-linha');
+        if (removeBtn) {
+            const row = removeBtn.closest('.linha-movimentacao');
+            if (getRows().length > 1) {
+                row.remove();
+                updateRemoveButtons();
+                updateSummary();
+            }
+            return;
+        }
+
+        const clearBtn = e.target.closest('.btn-clear-product');
+        if (clearBtn) {
+            const row = clearBtn.closest('.linha-movimentacao');
+            clearRowProduct(row, false);
+            const searchInput = row.querySelector('.product-search-input');
+            searchInput.focus();
+            renderComboboxMenu(row, '');
+        }
+    });
+
+    linhasContainer.addEventListener('focusin', function(e) {
+        if (e.target.classList.contains('product-search-input')) {
+            const row = e.target.closest('.linha-movimentacao');
+            closeAllComboboxMenus(row);
+            const hasSelected = Boolean(row.querySelector('.product-id-input').value);
+            if (!hasSelected) {
+                renderComboboxMenu(row, e.target.value);
             }
         }
     });
 
-    // Adicionar listener para quando o tipo de movimentação é alterado
-    document.addEventListener('change', function(e) {
-        if (e.target.name && e.target.name.includes('types')) {
-            const linha = e.target.closest('.linha-movimentacao');
-            const productSelect = linha.querySelector('.product-select');
-            const selectedOption = productSelect.options[productSelect.selectedIndex];
-            const stock = parseInt(selectedOption.dataset.stock) || 0;
-            const quantityInput = linha.querySelector('input[name="quantities[]"]');
-            const reasonSelect = linha.querySelector('select[name="movement_reasons[]"]');
-            
-            if (e.target.value === 'saida') {
-                quantityInput.max = stock;
-                quantityInput.placeholder = `Máximo: ${stock}`;
-                if (reasonSelect) reasonSelect.value = 'venda';
-            } else if (e.target.value === 'entrada') {
-                quantityInput.removeAttribute('max');
-                quantityInput.placeholder = 'Quantidade';
-                if (reasonSelect) reasonSelect.value = 'compra';
-            } else {
-                quantityInput.removeAttribute('max');
-                quantityInput.placeholder = 'Quantidade';
+    linhasContainer.addEventListener('input', function(e) {
+        const row = e.target.closest('.linha-movimentacao');
+        if (!row) return;
+
+        if (e.target.classList.contains('product-search-input')) {
+            if (row.querySelector('.product-id-input').value) {
+                clearRowProduct(row, true);
             }
+            renderComboboxMenu(row, e.target.value);
+        } else if (e.target.classList.contains('quantity-input')) {
+            validateRowQuantity(row);
+            updateSummary();
         }
     });
 
-    // Adicionar listener para selects de fabricante
-    document.addEventListener('change', function(e) {
-        if (e.target.classList.contains('manufacturer-select')) {
-            const productSelect = e.target.closest('.linha-movimentacao').querySelector('.product-select');
-            filterProducts(e.target.value, productSelect);
+    linhasContainer.addEventListener('keydown', function(e) {
+        const row = e.target.closest('.linha-movimentacao');
+        if (!row) return;
+
+        if (e.target.classList.contains('product-search-input')) {
+            const menu = row.querySelector('.product-combobox-menu');
+            const items = Array.from(menu.querySelectorAll('.list-group-item-action:not(.disabled)'));
+
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                if (menu.classList.contains('d-none')) {
+                    renderComboboxMenu(row, e.target.value);
+                    return;
+                }
+                if (items.length === 0) return;
+                e.preventDefault();
+                const currentIdx = items.findIndex(el => el.classList.contains('active'));
+                const nextIdx = e.key === 'ArrowDown'
+                    ? (currentIdx + 1) % items.length
+                    : (currentIdx - 1 + items.length) % items.length;
+                items.forEach(el => el.classList.remove('active'));
+                items[nextIdx].classList.add('active');
+                items[nextIdx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (!menu.classList.contains('d-none') && items.length > 0) {
+                    const activeItem = items.find(el => el.classList.contains('active')) || items[0];
+                    activeItem.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                }
+            } else if (e.key === 'Escape') {
+                menu.classList.add('d-none');
+            }
+        } else if (e.target.classList.contains('quantity-input') && e.key === 'Enter') {
+            e.preventDefault();
+            const productId = row.querySelector('.product-id-input').value;
+            if (!productId) {
+                row.querySelector('.product-search-input').focus();
+                return;
+            }
+            if (!validateRowQuantity(row) || !e.target.value) {
+                e.target.classList.add('is-invalid');
+                e.target.focus();
+                return;
+            }
+            addNewRowAndFocus();
+        }
+    });
+
+    document.addEventListener('click', function(e) {
+        if (!e.target.closest('.product-combobox')) {
+            closeAllComboboxMenus();
+        }
+    });
+
+    // Validação completa no envio do formulário
+    formMov.addEventListener('submit', function(e) {
+        if (!formMov.checkValidity()) {
+            e.preventDefault();
+            e.stopPropagation();
+            formMov.classList.add('was-validated');
+            const firstInvalid = formMov.querySelector(':invalid');
+            if (firstInvalid) firstInvalid.focus();
+            return;
+        }
+
+        let hasError = false;
+        let firstErrorEl = null;
+
+        getRows().forEach(row => {
+            const idInput = row.querySelector('.product-id-input');
+            const searchInput = row.querySelector('.product-search-input');
+            const errMsg = row.querySelector('.product-error-msg');
+
+            if (!idInput.value) {
+                hasError = true;
+                searchInput.classList.add('is-invalid');
+                errMsg.textContent = 'Selecione um produto da lista.';
+                errMsg.classList.remove('d-none');
+                if (!firstErrorEl) firstErrorEl = searchInput;
+            }
+
+            if (!validateRowQuantity(row) || !row.querySelector('.quantity-input').value) {
+                hasError = true;
+                const qtyInput = row.querySelector('.quantity-input');
+                qtyInput.classList.add('is-invalid');
+                if (!firstErrorEl) firstErrorEl = qtyInput;
+            }
+        });
+
+        if (hasError) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (firstErrorEl) firstErrorEl.focus();
         }
     });
 });

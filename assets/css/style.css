@@ -1074,10 +1074,57 @@ a:hover {
     border-color: var(--success-border);
 }
 
+.movement-reason-devolucao {
+    background: #e0f2fe;
+    color: #0369a1;
+    border-color: #bae6fd;
+}
+
+.movement-reason-bonificacao {
+    background: #fef3c7;
+    color: #b45309;
+    border-color: #fde68a;
+}
+
 .movement-reason-legado {
     background: var(--slate-100);
     color: var(--slate-500);
     border-color: var(--slate-200);
+}
+
+/* Combobox pesquisável de produtos (Modal Master-Detail) */
+.product-combobox-menu {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: 0;
+    right: 0;
+    z-index: 1060;
+    max-height: 220px;
+    overflow-y: auto;
+    background: #ffffff;
+    border: 1px solid var(--slate-200, #dee2e6);
+    border-radius: 0.5rem;
+}
+
+.product-combobox-menu .list-group-item {
+    font-size: 0.875rem;
+    padding: 0.45rem 0.75rem;
+    cursor: pointer;
+    border-left: 0;
+    border-right: 0;
+}
+
+.product-combobox-menu .list-group-item.active,
+.product-combobox-menu .list-group-item:hover:not(.disabled) {
+    background-color: #eff6ff;
+    color: #1d4ed8;
+    border-color: #dbeafe;
+}
+
+.product-combobox-menu .list-group-item.disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+    background-color: #f8fafc;
 }
 
 @media (max-width: 575.98px) {

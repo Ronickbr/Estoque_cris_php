@@ -20,44 +20,68 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 exigirCsrf('/pages/relatorios/index.php');
 
 try {
+    ensureMovementReasonsEnum($conn);
     $conn->beginTransaction();
 
-    // Obter arrays dos campos do formulário
+    // Obter arrays dos itens e campos do cabeçalho (Master-Detail)
     $products = $_POST['products'] ?? [];
+    $quantities = $_POST['quantities'] ?? [];
+
+    $isMasterDetail = isset($_POST['type']) && !is_array($_POST['type']);
+    $masterType = $isMasterDetail ? trim((string)$_POST['type']) : null;
+    $masterReason = ($isMasterDetail && isset($_POST['movement_reason']) && trim((string)$_POST['movement_reason']) !== '')
+        ? limparEntrada($_POST['movement_reason'])
+        : null;
+    $masterDate = $isMasterDetail ? trim((string)($_POST['movement_date'] ?? '')) : null;
+    $masterNote = ($isMasterDetail && isset($_POST['notes']) && !is_array($_POST['notes']) && trim((string)$_POST['notes']) !== '')
+        ? limparEntrada($_POST['notes'])
+        : null;
+
+    // Fallback para payload legado em arrays
     $types = $_POST['types'] ?? [];
     $movement_reasons = $_POST['movement_reasons'] ?? [];
-    $quantities = $_POST['quantities'] ?? [];
     $notes = $_POST['notes'] ?? [];
     $movement_dates = $_POST['movement_dates'] ?? [];
 
-    unset($_POST['manufacturers']);
+    unset($_POST['manufacturers'], $_POST['manufacturer_id']);
 
     // Validar se há pelo menos uma movimentação
-    if (empty($products) || !is_array($products)) {
+    if (empty($products) || !is_array($products) || !is_array($quantities)) {
         throw new Exception('É necessário informar pelo menos um produto.');
     }
 
-    // Validar se os arrays têm o mesmo tamanho
-    if (count($products) !== count($types) || 
-        count($products) !== count($quantities) || 
-        count($products) !== count($movement_dates)) {
+    if (count($products) !== count($quantities)) {
+        throw new Exception('Dados inválidos ou incompletos.');
+    }
+
+    if (!$isMasterDetail && (count($products) !== count($types) || count($products) !== count($movement_dates))) {
         throw new Exception('Dados inválidos ou incompletos.');
     }
 
     $currentDate = date('Y-m-d');
     $movementsList = [];
+    $seenProducts = [];
 
     for ($i = 0; $i < count($products); $i++) {
         $pId = limparEntrada($products[$i]);
-        $type = $types[$i];
-        $reason = isset($movement_reasons[$i]) && trim((string)$movement_reasons[$i]) !== '' ? limparEntrada($movement_reasons[$i]) : null;
+        $type = $isMasterDetail ? $masterType : ($types[$i] ?? '');
+        $reason = $isMasterDetail
+            ? $masterReason
+            : (isset($movement_reasons[$i]) && trim((string)$movement_reasons[$i]) !== '' ? limparEntrada($movement_reasons[$i]) : null);
         $qty = (int)$quantities[$i];
-        $note = !empty($notes[$i]) ? limparEntrada($notes[$i]) : null;
-        $mDate = $movement_dates[$i];
+        $note = $isMasterDetail
+            ? $masterNote
+            : (!empty($notes[$i]) ? limparEntrada($notes[$i]) : null);
+        $mDate = $isMasterDetail ? $masterDate : ($movement_dates[$i] ?? '');
 
         if (empty($pId)) {
             throw new Exception('Produto não selecionado.');
         }
+
+        if (isset($seenProducts[$pId])) {
+            throw new Exception('Não é permitido informar o mesmo produto mais de uma vez na mesma movimentação.');
+        }
+        $seenProducts[$pId] = true;
 
         if (!empty($mDate)) {
             if ($mDate > $currentDate) {
