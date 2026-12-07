@@ -91,11 +91,12 @@ try {
         $tipo = $diferenca_estoque > 0 ? 'entrada' : 'saida';
         $quantidade = abs($diferenca_estoque);
         $usuario_id = $_SESSION['usuario_id'] ?? '1';
-        
-        $sql = "INSERT INTO inventory_movements (id, product_id, type, quantity, notes, created_at, created_by) 
-                VALUES (UUID(), ?, ?, ?, ?, NOW(), ?)";
+
+        $conn->exec("SET @allow_manual_stock_adjustment = 1");
+        $sql = "INSERT INTO inventory_movements (id, product_id, type, movement_reason, quantity, notes, created_at, created_by) 
+                VALUES (UUID(), ?, ?, 'ajuste', ?, ?, NOW(), ?)";
         $stmt = $conn->prepare($sql);
-        $stmt->execute([$id, $tipo, $quantidade, 'Atualização de estoque', $usuario_id]);
+        $stmt->execute([$id, $tipo, $quantidade, 'Ajuste de inventário (Edição de produto)', $usuario_id]);
     }
 
     // Commit na transação
@@ -114,6 +115,11 @@ try {
     }
 
     $_SESSION['mensagem'] = mensagem('danger', 'Erro ao atualizar produto: ' . $e->getMessage());
+} finally {
+    try {
+        $conn->exec("SET @allow_manual_stock_adjustment = 0");
+    } catch (PDOException $ignored) {
+    }
 }
 
 redirect('/pages/produtos/index.php');

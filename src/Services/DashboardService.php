@@ -88,7 +88,7 @@ class DashboardService
     private function getSalesFilterCondition(string $alias = ''): string
     {
         $prefix = $alias !== '' ? $alias . '.' : '';
-        $notesCondition = "({$prefix}notes IS NULL OR {$prefix}notes NOT LIKE 'Ajuste de inventário%')";
+        $notesCondition = "({$prefix}notes IS NULL OR ({$prefix}notes NOT LIKE 'Ajuste de inventário%' AND {$prefix}notes <> 'Atualização de estoque'))";
         if (!$this->hasMovementReasonColumn()) {
             return $notesCondition;
         }

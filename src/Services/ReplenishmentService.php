@@ -324,7 +324,7 @@ class ReplenishmentService
                 FROM inventory_movements
                 WHERE type = 'saida'
                   AND (movement_reason IS NULL OR movement_reason NOT IN ('perda', 'ajuste', 'transferencia'))
-                  AND (notes IS NULL OR notes NOT LIKE 'Ajuste de inventário%')
+                  AND (notes IS NULL OR (notes NOT LIKE 'Ajuste de inventário%' AND notes <> 'Atualização de estoque'))
                   AND created_at >= NOW() - INTERVAL 90 DAY
                 GROUP BY product_id
             ");
@@ -338,7 +338,7 @@ class ReplenishmentService
                     COUNT(*) AS legacy_out_events_90d
                 FROM inventory_movements
                 WHERE type = 'saida'
-                  AND (notes IS NULL OR notes NOT LIKE 'Ajuste de inventário%')
+                  AND (notes IS NULL OR (notes NOT LIKE 'Ajuste de inventário%' AND notes <> 'Atualização de estoque'))
                   AND created_at >= NOW() - INTERVAL 90 DAY
                 GROUP BY product_id
             ");
