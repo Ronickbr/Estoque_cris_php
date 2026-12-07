@@ -186,6 +186,21 @@ $allProducts = $conn->query("
     ORDER BY p.is_active DESC, p.name ASC
 ")->fetchAll(PDO::FETCH_ASSOC);
 
+$productsByManufacturer = [];
+$productsWithoutManufacturer = [];
+foreach ($allProducts as $prod) {
+    $manufacturerName = trim((string)($prod['manufacturer_name'] ?? ''));
+    if ($manufacturerName === '') {
+        $productsWithoutManufacturer[] = $prod;
+    } else {
+        $productsByManufacturer[$manufacturerName][] = $prod;
+    }
+}
+uksort($productsByManufacturer, 'strnatcasecmp');
+if (!empty($productsWithoutManufacturer)) {
+    $productsByManufacturer['Sem fabricante'] = $productsWithoutManufacturer;
+}
+
 require_once __DIR__ . '/../../includes/header.php';
 ?>
 
@@ -508,10 +523,14 @@ require_once __DIR__ . '/../../includes/header.php';
                                                         data-expected-name="<?= htmlspecialchars($p['original_name']) ?>"
                                                         data-mapping-id="<?= htmlspecialchars((string)$p['mapping_id']) ?>">
                                                     <option value="">-- Escolha o produto --</option>
-                                                    <?php foreach ($allProducts as $prod): ?>
-                                                        <option value="<?= htmlspecialchars($prod['id']) ?>" <?= ($p['product_id'] === $prod['id']) ? 'selected' : '' ?>>
-                                                            <?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)<?= ((int)($prod['is_active'] ?? 1) === 0) ? ' [Inativo]' : '' ?>
-                                                        </option>
+                                                    <?php foreach ($productsByManufacturer as $manufacturerLabel => $manufacturerProducts): ?>
+                                                        <optgroup label="<?= htmlspecialchars($manufacturerLabel) ?>">
+                                                            <?php foreach ($manufacturerProducts as $prod): ?>
+                                                                <option value="<?= htmlspecialchars($prod['id']) ?>" <?= ($p['product_id'] === $prod['id']) ? 'selected' : '' ?>>
+                                                                    <?= htmlspecialchars($prod['name']) ?> (Est: <?= (int)$prod['stock'] ?>)<?= ((int)($prod['is_active'] ?? 1) === 0) ? ' [Inativo]' : '' ?>
+                                                                </option>
+                                                            <?php endforeach; ?>
+                                                        </optgroup>
                                                     <?php endforeach; ?>
                                                 </select>
                                             </td>
